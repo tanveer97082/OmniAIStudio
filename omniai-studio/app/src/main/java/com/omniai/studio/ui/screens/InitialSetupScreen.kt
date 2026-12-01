@@ -1,7 +1,5 @@
 package com.omniai.studio.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +12,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,8 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.omniai.studio.data.local.AiPurposeMode
-import com.omniai.studio.data.local.WorkspaceProfileEntity
 import com.omniai.studio.viewmodel.OmniAiViewModel
 
 private data class SetupProvider(
@@ -68,12 +61,6 @@ private val setupProviders = listOf(
     SetupProvider("custom", "Custom API", "", "", requiresApiKey = true)
 )
 
-private val setupProfiles = listOf(
-    WorkspaceProfileEntity("default", "Personal", "General AI, chat, and everyday tasks."),
-    WorkspaceProfileEntity("creator", "Creator Studio", "Video scripts, characters, and publishing."),
-    WorkspaceProfileEntity("research", "Research Lab", "Research, documents, and data analysis.")
-)
-
 @Composable
 fun InitialSetupScreen(
     viewModel: OmniAiViewModel,
@@ -82,8 +69,6 @@ fun InitialSetupScreen(
     val snapshot by viewModel.vaultSnapshot.collectAsState()
     var step by rememberSaveable { mutableIntStateOf(0) }
     var displayName by rememberSaveable { mutableStateOf("") }
-    var workspaceId by rememberSaveable { mutableStateOf("default") }
-    var purpose by rememberSaveable { mutableStateOf(AiPurposeMode.GENERAL.name) }
     val initialProviderId = setupProviders.firstOrNull { it.baseUrl == snapshot.primaryTunnelUrl }?.id
         ?: if (snapshot.primaryTunnelUrl.isBlank()) "deepseek" else "custom"
     var providerId by rememberSaveable { mutableStateOf(initialProviderId) }
@@ -98,7 +83,6 @@ fun InitialSetupScreen(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     val selectedProvider = setupProviders.firstOrNull { it.id == providerId } ?: setupProviders.last()
-    val selectedPurpose = AiPurposeMode.fromStoredName(purpose)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -118,7 +102,7 @@ fun InitialSetupScreen(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                if (step == 0) "First, set up your profile and choose what you want to use the app for."
+                if (step == 0) "Set up your personal profile."
                 else "Connect an AI provider. Your key is stored in the encrypted local vault.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -141,41 +125,6 @@ fun InitialSetupScreen(
                             label = { Text("Your name") },
                             singleLine = true
                         )
-                        Text("Choose a workspace profile", style = MaterialTheme.typography.titleMedium)
-                        setupProfiles.forEach { profile ->
-                            val selected = workspaceId == profile.id
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { workspaceId = profile.id },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(profile.name, fontWeight = FontWeight.SemiBold)
-                                        Text(profile.description, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected")
-                                }
-                            }
-                        }
-                        HorizontalDivider()
-                        Text("AI purpose", style = MaterialTheme.typography.titleMedium)
-                        AiPurposeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = selectedPurpose == mode,
-                                onClick = { purpose = mode.name },
-                                label = { Text(mode.label) }
-                            )
-                        }
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -278,9 +227,7 @@ fun InitialSetupScreen(
                             )
                             if (error == null) {
                                 error = viewModel.completeInitialSetup(
-                                    displayName = displayName,
-                                    workspaceId = workspaceId,
-                                    purposeMode = selectedPurpose
+                                    displayName = displayName
                                 )
                                 if (error == null) {
                                     apiKey = ""

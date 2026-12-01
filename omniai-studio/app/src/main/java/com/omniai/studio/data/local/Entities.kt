@@ -255,6 +255,7 @@ data class OfflineDatasetItemEntity(
 )
 
 @Entity(tableName = "terminal_snippets")
+// Retained for Room schema compatibility; no terminal UI or command runner uses this table.
 data class TerminalSnippetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,

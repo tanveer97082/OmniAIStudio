@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+const val DEFAULT_OTA_GITHUB_REPOSITORY = "tanveer97082/OmniAIStudio"
+
 enum class AutoTypeSpeedMode(val label: String, val charDelayMs: Long) {
     FAST("Fast (10ms)", 10L),
     MEDIUM("Medium (22ms)", 22L),
@@ -85,6 +87,9 @@ data class AppSettings(
     val defaultGithubBranch: String = "main",
     val autoWatchActionsAfterPush: Boolean = true,
     val aiAutoCommitMessageEnabled: Boolean = true,
+    val otaGithubRepo: String = DEFAULT_OTA_GITHUB_REPOSITORY,
+    val otaAutoCheckEnabled: Boolean = true,
+    val otaCheckIntervalHours: Int = 6,
     // v5.2 Direct Kaggle-to-Telegram 2 GB MTProto Uploader & Data Saver
     val directKaggleTelegramUpload: Boolean = false,
     val skipPhoneDownloadWhenSentToTelegram: Boolean = false,
@@ -150,6 +155,14 @@ class AppSettingsRepository(context: Context) {
         defaultGithubBranch = prefs.getString(KEY_DEFAULT_GH_BRANCH, "main")?.trim()?.ifBlank { "main" } ?: "main",
         autoWatchActionsAfterPush = prefs.getBoolean(KEY_AUTO_WATCH_ACTIONS, true),
         aiAutoCommitMessageEnabled = prefs.getBoolean(KEY_AI_AUTO_COMMIT_MSG, true),
+        otaGithubRepo = prefs.getString(KEY_OTA_GITHUB_REPO, DEFAULT_OTA_GITHUB_REPOSITORY)
+            ?.trim()
+            ?.ifBlank { DEFAULT_OTA_GITHUB_REPOSITORY }
+            ?: DEFAULT_OTA_GITHUB_REPOSITORY,
+        otaAutoCheckEnabled = prefs.getBoolean(KEY_OTA_AUTO_CHECK_ENABLED, true),
+        otaCheckIntervalHours = prefs.getInt(KEY_OTA_CHECK_INTERVAL_HOURS, 6)
+            .takeIf { it in VALID_OTA_CHECK_INTERVALS }
+            ?: 6,
         directKaggleTelegramUpload = prefs.getBoolean(KEY_DIRECT_TG_UPLOAD, false),
         skipPhoneDownloadWhenSentToTelegram = prefs.getBoolean(KEY_SKIP_PHONE_DL_TG, false),
         directKaggleYoutubeUpload = prefs.getBoolean(KEY_DIRECT_YT_UPLOAD, false),
@@ -184,7 +197,11 @@ class AppSettingsRepository(context: Context) {
                 activeProjectId = s.activeProjectId.coerceAtLeast(0L),
                 defaultGithubOwner = s.defaultGithubOwner.trim(),
                 defaultGithubBranch = s.defaultGithubBranch.trim().ifBlank { "main" },
-                youtubeDefaultPrivacy = if (s.youtubeDefaultPrivacy in VALID_YT_PRIVACY) s.youtubeDefaultPrivacy else "private"
+                youtubeDefaultPrivacy = if (s.youtubeDefaultPrivacy in VALID_YT_PRIVACY) s.youtubeDefaultPrivacy else "private",
+                otaGithubRepo = s.otaGithubRepo.trim().ifBlank { DEFAULT_OTA_GITHUB_REPOSITORY },
+                otaCheckIntervalHours = s.otaCheckIntervalHours
+                    .takeIf { it in VALID_OTA_CHECK_INTERVALS }
+                    ?: 6
             )
         }
         prefs.edit()
@@ -221,6 +238,9 @@ class AppSettingsRepository(context: Context) {
             .putString(KEY_DEFAULT_GH_BRANCH, updated.defaultGithubBranch)
             .putBoolean(KEY_AUTO_WATCH_ACTIONS, updated.autoWatchActionsAfterPush)
             .putBoolean(KEY_AI_AUTO_COMMIT_MSG, updated.aiAutoCommitMessageEnabled)
+            .putString(KEY_OTA_GITHUB_REPO, updated.otaGithubRepo)
+            .putBoolean(KEY_OTA_AUTO_CHECK_ENABLED, updated.otaAutoCheckEnabled)
+            .putInt(KEY_OTA_CHECK_INTERVAL_HOURS, updated.otaCheckIntervalHours)
             .putBoolean(KEY_DIRECT_TG_UPLOAD, updated.directKaggleTelegramUpload)
             .putBoolean(KEY_SKIP_PHONE_DL_TG, updated.skipPhoneDownloadWhenSentToTelegram)
             .putBoolean(KEY_DIRECT_YT_UPLOAD, updated.directKaggleYoutubeUpload)
@@ -274,6 +294,9 @@ class AppSettingsRepository(context: Context) {
         private const val KEY_DEFAULT_GH_BRANCH = "v45_default_github_branch"
         private const val KEY_AUTO_WATCH_ACTIONS = "v45_auto_watch_actions"
         private const val KEY_AI_AUTO_COMMIT_MSG = "v45_ai_auto_commit_msg"
+        private const val KEY_OTA_GITHUB_REPO = "ota_github_repo"
+        private const val KEY_OTA_AUTO_CHECK_ENABLED = "ota_auto_check_enabled"
+        private const val KEY_OTA_CHECK_INTERVAL_HOURS = "ota_check_interval_hours"
         private const val KEY_DIRECT_TG_UPLOAD = "v52_direct_kaggle_telegram_upload"
         private const val KEY_SKIP_PHONE_DL_TG = "v52_skip_phone_download_tg"
         private const val KEY_DIRECT_YT_UPLOAD = "v53_direct_kaggle_youtube_upload"
@@ -284,6 +307,7 @@ class AppSettingsRepository(context: Context) {
         val VALID_POLL_INTERVALS = listOf(15, 20, 30, 60)
         val VALID_NEWS_INTERVALS = listOf(12, 24)
         val VALID_BACKUP_DAYS = listOf(1, 7)
+        val VALID_OTA_CHECK_INTERVALS = listOf(6, 12, 24)
         val VALID_YT_PRIVACY = listOf("private", "unlisted", "public")
     }
 }

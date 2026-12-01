@@ -1,9 +1,6 @@
 package com.omniai.studio.ui.screens
 
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,10 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -26,22 +27,17 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -53,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -64,14 +61,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.omniai.studio.BuildConfig
-import com.omniai.studio.media.StorageGalleryHelper
-import com.omniai.studio.security.AutoLockTimeout
 import com.omniai.studio.security.BiometricAuthManager
 import com.omniai.studio.security.VaultManager
 import com.omniai.studio.data.remote.CompatibleAiProviderConfig
@@ -80,9 +76,8 @@ import com.omniai.studio.cloud.CloudUserRole
 import com.omniai.studio.ui.guides.PlatformGuideBottomSheet
 import com.omniai.studio.ui.guides.PlatformGuideId
 import com.omniai.studio.ui.guides.PlatformGuideTriggerButton
-import com.omniai.studio.ui.theme.AmberWarning
-import com.omniai.studio.ui.theme.CrimsonDanger
-import com.omniai.studio.ui.theme.EmeraldAccent
+import com.omniai.studio.ui.theme.OmniAlertKind
+import com.omniai.studio.ui.theme.omniAlertColor
 import com.omniai.studio.viewmodel.OmniAiViewModel
 import java.util.UUID
 
@@ -93,7 +88,7 @@ private data class QuickProviderPreset(
 )
 
 private val QUICK_PROVIDER_PRESETS = listOf(
-    QuickProviderPreset("Local Termux/Ollama (127.0.0.1:8080/v1)", "http://127.0.0.1:8080/v1", "llama3.1:8b"),
+    QuickProviderPreset("Local OpenAI-Compatible Server", "http://127.0.0.1:8080/v1", "llama3.1:8b"),
     QuickProviderPreset("Cloudflare Tunnel", "https://omniai-tunnel.trycloudflare.com/v1", "mistral-nemo"),
     QuickProviderPreset("Hugging Face Router", "https://router.huggingface.co/v1", "Qwen/Qwen2.5-72B-Instruct"),
     QuickProviderPreset("DeepSeek", "https://api.deepseek.com", "deepseek-chat"),
@@ -114,10 +109,7 @@ fun VaultSettingsScreen(
     activity: FragmentActivity,
     biometricManager: BiometricAuthManager,
     viewModel: OmniAiViewModel,
-    onOpenSettingsHub: () -> Unit = {},
-    onOpenBackupCenter: () -> Unit = {},
-    onOpenCloudAccount: () -> Unit = {},
-    onRunGuideCommandInTerminal: (String) -> Unit = {}
+    onOpenCloudAccount: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val snapshot by viewModel.vaultSnapshot.collectAsState()
@@ -127,7 +119,6 @@ fun VaultSettingsScreen(
     val isApiCredentialsCloudBusy by viewModel.isApiCredentialsCloudBusy.collectAsState()
     val pingResults by viewModel.pingResults.collectAsState()
     val isPinging by viewModel.isPinging.collectAsState()
-    val otaState by viewModel.otaState.collectAsState()
     val localCandidates by viewModel.localServerCandidates.collectAsState()
     val isScanningLocalhost by viewModel.isScanningLocalhost.collectAsState()
     val kaggleAccounts by viewModel.kaggleAccounts.collectAsState()
@@ -141,12 +132,18 @@ fun VaultSettingsScreen(
     val activeYouTubeProfileId by viewModel.activeYouTubeProfileId.collectAsState()
 
     var draft by remember(snapshot) { mutableStateOf(snapshot) }
-    var selectedApiProvider by rememberSaveable { mutableIntStateOf(0) }
+    var selectedApiProvider by rememberSaveable { mutableIntStateOf(-1) }
     var secretsUnlocked by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
     var activeGuideId by remember { mutableStateOf<PlatformGuideId?>(null) }
     var showCompatibleProvidersDialog by remember { mutableStateOf(false) }
     var showPlatformCredentialsDialog by remember { mutableStateOf(false) }
+    var supabaseExpanded by rememberSaveable { mutableStateOf(false) }
+    var telegramExpanded by rememberSaveable { mutableStateOf(false) }
+    var kagglePoolExpanded by rememberSaveable { mutableStateOf(false) }
+    var youtubeExpanded by rememberSaveable { mutableStateOf(false) }
+    var metaExpanded by rememberSaveable { mutableStateOf(false) }
+    var githubExpanded by rememberSaveable { mutableStateOf(false) }
 
     var poolLabel by remember { mutableStateOf("") }
     var poolUsername by remember { mutableStateOf("") }
@@ -157,30 +154,10 @@ fun VaultSettingsScreen(
     var ytProfileRefreshToken by remember { mutableStateOf("") }
     var workerCommitMsg by remember { mutableStateOf("Update video_worker.py from OmniAI-Studio Android") }
 
-    var backupPassword by remember { mutableStateOf("") }
-    var pendingBackupMode by remember { mutableStateOf<String?>(null) } // "EXPORT" | "IMPORT"
     var showHfExplorer by remember { mutableStateOf(false) }
-    var panicStep by remember { mutableStateOf(0) } // 0=closed, 1=first confirm, 2=final confirm
-
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        if (uri != null && backupPassword.length >= 6) {
-            viewModel.exportEncryptedBackupToUri(uri, backupPassword)
-            backupPassword = ""
-        }
-    }
-
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null && backupPassword.length >= 6) {
-            viewModel.importEncryptedBackupFromUri(uri, backupPassword)
-            backupPassword = ""
-        }
-    }
 
     val selectedProviderConfigured = when (selectedApiProvider) {
+        -1 -> false
         0 -> draft.primaryTunnelUrl.isNotBlank() && draft.primaryModelName.isNotBlank()
         1 -> draft.huggingFaceToken.isNotBlank()
         2 -> draft.geminiApiKey.isNotBlank()
@@ -188,6 +165,33 @@ fun VaultSettingsScreen(
         4 -> draft.githubRepo.isNotBlank() && draft.githubToken.isNotBlank()
         else -> draft.braveSearchApiKey.isNotBlank() || draft.platformApiCredentials.isNotEmpty()
     }
+    val primaryAiHasData = draft.primaryTunnelUrl.isNotBlank() ||
+        draft.primaryModelName.isNotBlank() ||
+        draft.primaryTunnelApiKey.isNotBlank()
+    val primaryAiConfigured = draft.primaryTunnelUrl.isNotBlank() && draft.primaryModelName.isNotBlank()
+    val aiProviderConfigured = primaryAiConfigured ||
+        draft.huggingFaceToken.isNotBlank() ||
+        draft.geminiApiKey.isNotBlank() ||
+        draft.compatibleAiProviders.isNotEmpty()
+    val aiProviderPartial = !aiProviderConfigured && primaryAiHasData
+    val telegramComplete = draft.telegramBotToken.isNotBlank() && draft.telegramChatId.isNotBlank() &&
+        draft.telegramApiId.isNotBlank() && draft.telegramApiHash.isNotBlank()
+    val telegramPartial = listOf(
+        draft.telegramBotToken,
+        draft.telegramChatId,
+        draft.telegramApiId,
+        draft.telegramApiHash
+    ).any(String::isNotBlank)
+    val kaggleConfigured = kaggleAccounts.isNotEmpty() ||
+        (draft.kaggleUsername.isNotBlank() && draft.kaggleApiKey.isNotBlank())
+    val kagglePartial = !kaggleConfigured &&
+        (draft.kaggleUsername.isNotBlank() || draft.kaggleApiKey.isNotBlank())
+    val youtubeConfigured = youTubeProfiles.isNotEmpty() ||
+        (draft.ytClientId.isNotBlank() && draft.ytRefreshToken.isNotBlank())
+    val youtubePartial = !youtubeConfigured &&
+        (draft.ytClientId.isNotBlank() || draft.ytClientSecret.isNotBlank() || draft.ytRefreshToken.isNotBlank())
+    val githubConfigured = draft.githubRepo.isNotBlank() && draft.githubToken.isNotBlank()
+    val githubPartial = !githubConfigured && (draft.githubRepo.isNotBlank() || draft.githubToken.isNotBlank())
 
     fun requireBiometricThen(reason: String, onVerified: () -> Unit) {
         if (!snapshot.vaultLockEnabled) {
@@ -207,7 +211,7 @@ fun VaultSettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -217,9 +221,9 @@ fun VaultSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("API & Secure Vault", style = MaterialTheme.typography.headlineSmall)
+                    Text("API Credentials", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Manage AI providers, API keys, and app security · v${BuildConfig.VERSION_NAME}",
+                        "Connections and credentials · v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -253,8 +257,19 @@ fun VaultSettingsScreen(
             )
         }
 
+        item {
+            ProviderStatusAccordion(
+                title = "Supabase Cloud DB",
+                subtitle = "Project URL and anon key",
+                status = if (cloudSession.isConfigured) "Configured" else "Missing",
+                statusColor = alertStatusColor(if (cloudSession.isConfigured) "success" else "danger"),
+                expanded = supabaseExpanded,
+                onClick = { supabaseExpanded = !supabaseExpanded }
+            )
+        }
         // v5.5 Supabase PostgreSQL Cloud DB, Google OAuth PKCE & Server-Enforced RBAC Card
         item {
+            AnimatedVisibility(visible = supabaseExpanded) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -305,10 +320,35 @@ fun VaultSettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Multi-Profile AI, Kaggle & GitHub Config
         item {
+            ProviderStatusAccordion(
+                title = "Primary AI Engine",
+                subtitle = "Tunnel, Hugging Face, Gemini, Groq and multi-key pool",
+                status = when {
+                    aiProviderConfigured -> "Configured"
+                    aiProviderPartial -> "Partial"
+                    else -> "Missing"
+                },
+                statusColor = alertStatusColor(
+                    when {
+                        aiProviderConfigured -> "success"
+                        aiProviderPartial -> "warning"
+                        else -> "danger"
+                    }
+                ),
+                expanded = selectedApiProvider >= 0,
+                onClick = {
+                    selectedApiProvider = if (selectedApiProvider >= 0) -1 else 0
+                    urlError = null
+                }
+            )
+        }
+        item {
+            AnimatedVisibility(visible = selectedApiProvider >= 0) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -330,11 +370,6 @@ fun VaultSettingsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            OutlinedButton(onClick = onOpenSettingsHub) {
-                                Icon(Icons.Filled.Settings, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Settings")
                             }
                         }
 
@@ -359,10 +394,10 @@ fun VaultSettingsScreen(
                             Text(
                                 if (selectedProviderConfigured) "Configuration ready" else "Setup needed",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (selectedProviderConfigured) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (selectedProviderConfigured) omniAlertColor(OmniAlertKind.SUCCESS) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "${selectedApiProvider + 1} of ${API_PROVIDER_TABS.size}",
+                                if (selectedApiProvider < 0) "Choose a provider" else "${selectedApiProvider + 1} of ${API_PROVIDER_TABS.size}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -418,7 +453,7 @@ fun VaultSettingsScreen(
                                                             "OFFLINE (1s probe)"
                                                         },
                                                         style = MaterialTheme.typography.labelMedium,
-                                                        color = if (candidate.reachable) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        color = if (candidate.reachable) omniAlertColor(OmniAlertKind.SUCCESS) else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                                 if (candidate.reachable) {
@@ -685,7 +720,7 @@ fun VaultSettingsScreen(
                     }
 
                     if (urlError != null) {
-                        Text(urlError.orEmpty(), color = CrimsonDanger, style = MaterialTheme.typography.labelMedium)
+                        Text(urlError.orEmpty(), color = omniAlertColor(OmniAlertKind.DANGER), style = MaterialTheme.typography.labelMedium)
                     }
                     Text(
                         "Credentials are stored in your encrypted vault.",
@@ -755,10 +790,32 @@ fun VaultSettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // v5.2 Dedicated Telegram Bot & 2 GB Direct Kaggle Upload Card
         item {
+            ProviderStatusAccordion(
+                title = "Telegram 2GB Direct",
+                subtitle = "Bot, chat, API ID and hash",
+                status = when {
+                    telegramComplete -> "Configured"
+                    telegramPartial -> "Partial"
+                    else -> "Missing"
+                },
+                statusColor = alertStatusColor(
+                    when {
+                        telegramComplete -> "success"
+                        telegramPartial -> "warning"
+                        else -> "danger"
+                    }
+                ),
+                expanded = telegramExpanded,
+                onClick = { telegramExpanded = !telegramExpanded }
+            )
+        }
+        item {
+            AnimatedVisibility(visible = telegramExpanded) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -889,6 +946,7 @@ fun VaultSettingsScreen(
                             Text("Save & Test Bot")
                         }
                     }
+                    }
                 }
             }
         }
@@ -919,14 +977,35 @@ fun VaultSettingsScreen(
                     pingResults.forEach { res ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(res.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "${res.detail} · ${res.latencyMs} ms",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (res.reachable) EmeraldAccent else AmberWarning
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = alertStatusColor(if (res.reachable) "success" else "danger").copy(alpha = 0.12f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    alertStatusColor(if (res.reachable) "success" else "danger").copy(alpha = 0.36f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(6.dp),
+                                        shape = CircleShape,
+                                        color = alertStatusColor(if (res.reachable) "success" else "danger")
+                                    ) {}
+                                    Text(
+                                        text = if (res.reachable) "Online · ${res.latencyMs}ms" else "Auth Error",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = alertStatusColor(if (res.reachable) "success" else "danger")
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -946,44 +1025,33 @@ fun VaultSettingsScreen(
                         )
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Text("Quick-Launch Workspace Bookmarks", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val bookmarks = listOf(
-                            "Termux App" to "termux://",
-                            "Cloudflare Zero Trust" to "https://one.dash.cloudflare.com",
-                            "Kaggle Kernels" to "https://www.kaggle.com/code",
-                            "GitHub Actions" to "https://github.com/${draft.githubRepo.ifBlank { "" }}/actions"
-                        )
-                        items(bookmarks) { (title, url) ->
-                            OutlinedButton(onClick = {
-                                if (url == "termux://") {
-                                    val launchIntent = activity.packageManager.getLaunchIntentForPackage("com.termux")
-                                    if (launchIntent != null) {
-                                        activity.startActivity(launchIntent)
-                                    } else {
-                                        viewModel.postToast("Termux is not installed on this device.")
-                                    }
-                                } else {
-                                    runCatching {
-                                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    }.onFailure {
-                                        viewModel.postToast("No browser available to open $title.")
-                                    }
-                                }
-                            }) {
-                                Icon(Icons.Filled.OpenInBrowser, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(title)
-                            }
-                        }
-                    }
                 }
             }
         }
 
         // v2.0 Multi-Account Kaggle GPU Pool (Auto-Rotates < 1.0 hr remaining)
         item {
+            ProviderStatusAccordion(
+                title = "Kaggle GPU Pool",
+                subtitle = "Username, API key and backup accounts",
+                status = when {
+                    kaggleConfigured -> "Configured"
+                    kagglePartial -> "Partial"
+                    else -> "Missing"
+                },
+                statusColor = alertStatusColor(
+                    when {
+                        kaggleConfigured -> "success"
+                        kagglePartial -> "warning"
+                        else -> "danger"
+                    }
+                ),
+                expanded = kagglePoolExpanded,
+                onClick = { kagglePoolExpanded = !kagglePoolExpanded }
+            )
+        }
+        item {
+            AnimatedVisibility(visible = kagglePoolExpanded) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1007,7 +1075,7 @@ fun VaultSettingsScreen(
                                 label = { Text("${acct.label} (${acct.username})") }
                             )
                             IconButton(onClick = { viewModel.removeKaggleAccount(acct.id) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Remove Account", tint = CrimsonDanger)
+                                Icon(Icons.Filled.Delete, contentDescription = "Remove Account", tint = omniAlertColor(OmniAlertKind.DANGER))
                             }
                         }
                     }
@@ -1055,10 +1123,32 @@ fun VaultSettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // v5.3 YouTube Data API v3 (Multi-Channel OAuth2 Vault + Setup Guide)
         item {
+            ProviderStatusAccordion(
+                title = "YouTube Data API v3",
+                subtitle = "OAuth client and refresh token",
+                status = when {
+                    youtubeConfigured -> "Configured"
+                    youtubePartial -> "Partial"
+                    else -> "Missing"
+                },
+                statusColor = alertStatusColor(
+                    when {
+                        youtubeConfigured -> "success"
+                        youtubePartial -> "warning"
+                        else -> "danger"
+                    }
+                ),
+                expanded = youtubeExpanded,
+                onClick = { youtubeExpanded = !youtubeExpanded }
+            )
+        }
+        item {
+            AnimatedVisibility(visible = youtubeExpanded) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1125,7 +1215,7 @@ fun VaultSettingsScreen(
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Text("Multi-Channel Pool (${youTubeProfiles.size} channel(s))", style = MaterialTheme.typography.labelMedium, color = EmeraldAccent)
+                    Text("Multi-Channel Pool (${youTubeProfiles.size} channel(s))", style = MaterialTheme.typography.labelMedium, color = omniAlertColor(OmniAlertKind.SUCCESS))
                     youTubeProfiles.forEach { profile ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1138,7 +1228,7 @@ fun VaultSettingsScreen(
                                 label = { Text(profile.label) }
                             )
                             IconButton(onClick = { viewModel.removeYouTubeChannelProfile(profile.id) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Remove YT Profile", tint = CrimsonDanger)
+                                Icon(Icons.Filled.Delete, contentDescription = "Remove YT Profile", tint = omniAlertColor(OmniAlertKind.DANGER))
                             }
                         }
                     }
@@ -1194,10 +1284,22 @@ fun VaultSettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // v5.3 Meta (Facebook Page & Instagram) Reels Graph API Vault
         item {
+            ProviderStatusAccordion(
+                title = "Meta Reels (FB / IG)",
+                subtitle = "Optional page and business account",
+                status = "Optional",
+                statusColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                expanded = metaExpanded,
+                onClick = { metaExpanded = !metaExpanded }
+            )
+        }
+        item {
+            AnimatedVisibility(visible = metaExpanded) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1251,10 +1353,32 @@ fun VaultSettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // v2.0 In-App GitHub Remote Worker Editor (GET / PUT kaggle_worker/video_worker.py)
         item {
+            ProviderStatusAccordion(
+                title = "GitHub CI/CD",
+                subtitle = "Personal access token and repository",
+                status = when {
+                    githubConfigured -> "Configured"
+                    githubPartial -> "Partial"
+                    else -> "Missing"
+                },
+                statusColor = alertStatusColor(
+                    when {
+                        githubConfigured -> "success"
+                        githubPartial -> "warning"
+                        else -> "danger"
+                    }
+                ),
+                expanded = githubExpanded,
+                onClick = { githubExpanded = !githubExpanded }
+            )
+        }
+        item {
+            AnimatedVisibility(visible = githubExpanded) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1306,156 +1430,11 @@ fun VaultSettingsScreen(
                             Text("Commit & Trigger Kaggle Sync")
                         }
                     }
-                }
-            }
-        }
-
-        // GitHub OTA Updater
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("In-App GitHub OTA Updater", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        otaState.message ?: "Installed version: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (otaState.isDownloading) {
-                        LinearProgressIndicator(
-                            progress = { (otaState.downloadProgress / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { viewModel.checkGitHubOtaUpdate() },
-                            enabled = !otaState.isChecking && !otaState.isDownloading,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.SystemUpdate, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check Release")
-                        }
-                        if (otaState.latestRelease != null) {
-                            Button(
-                                onClick = {
-                                    viewModel.downloadLatestOtaApk { apkFile ->
-                                        val installIntent = StorageGalleryHelper.createInstallApkIntent(activity, apkFile)
-                                        activity.startActivity(installIntent)
-                                    }
-                                },
-                                enabled = !otaState.isDownloading,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Install ${otaState.latestRelease?.tagName}")
-                            }
-                        }
                     }
                 }
             }
         }
 
-        // Hardware Security Controls & Encrypted Backup
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Security & Privacy Shield", style = MaterialTheme.typography.titleMedium)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Privacy Screen Shield (FLAG_SECURE)", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = snapshot.flagSecureEnabled,
-                            onCheckedChange = { viewModel.setFlagSecure(it) }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Biometric / PIN App Lock", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = snapshot.appLockEnabled,
-                            onCheckedChange = { viewModel.setAppLockEnabled(it) }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Require Biometric for Vault Reveal/Copy", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = snapshot.vaultLockEnabled,
-                            onCheckedChange = { viewModel.setVaultLockEnabled(it) }
-                        )
-                    }
-
-                    Text("Auto-Lock Timeout", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AutoLockTimeout.entries.forEach { timeout ->
-                            FilterChip(
-                                selected = snapshot.autoLockTimeout == timeout.name,
-                                onClick = { viewModel.setAutoLockTimeout(timeout) },
-                                label = { Text(timeout.label) }
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Text("4-Layer Encrypted Backup & Cloud Sync", style = MaterialTheme.typography.titleMedium)
-                    Button(
-                        onClick = onOpenBackupCenter,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.CloudSync, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open Backup & Sync Center (GitHub · Telegram · Local)")
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { pendingBackupMode = "EXPORT" },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.FileUpload, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Export .omniai")
-                        }
-                        OutlinedButton(
-                            onClick = { pendingBackupMode = "IMPORT" },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.FileDownload, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Import .omniai")
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Button(
-                        onClick = { panicStep = 1 },
-                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonDanger),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.DeleteForever, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Panic Wipe Vault, DB & Cache")
-                    }
-                }
-            }
-        }
     }
 
     if (showHfExplorer) {
@@ -1491,105 +1470,13 @@ fun VaultSettingsScreen(
         )
     }
 
-    if (pendingBackupMode != null) {
-        val isExport = pendingBackupMode == "EXPORT"
-        AlertDialog(
-            onDismissRequest = { pendingBackupMode = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(if (isExport) "Encrypt .omniai Backup" else "Decrypt .omniai Backup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Enter a passphrase (min 6 chars) for PBKDF2-SHA256 + AES-256-GCM key derivation.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = backupPassword,
-                        onValueChange = { backupPassword = it },
-                        label = { Text("Backup Passphrase") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val mode = pendingBackupMode
-                        pendingBackupMode = null
-                        if (mode == "EXPORT") {
-                            exportBackupLauncher.launch("OmniAI_Backup_${System.currentTimeMillis()}.omniai")
-                        } else {
-                            importBackupLauncher.launch(arrayOf("*/*"))
-                        }
-                    },
-                    enabled = backupPassword.length >= 6
-                ) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { pendingBackupMode = null; backupPassword = "" }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (panicStep == 1) {
-        AlertDialog(
-            onDismissRequest = { panicStep = 0 },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Confirm Panic Wipe (1/2)") },
-            text = {
-                Text("This permanently shreds EncryptedSharedPreferences, wipes all Room chat threads, presets, storyboards, and deletes all cached local renders.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = { panicStep = 2 },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonDanger)
-                ) { Text("Proceed to Final Step") }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { panicStep = 0 }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (panicStep == 2) {
-        AlertDialog(
-            onDismissRequest = { panicStep = 0 },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("FINAL WARNING: Shred All Data (2/2)") },
-            text = { Text("Action cannot be undone. Confirm immediate cryptographic shred?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        panicStep = 0
-                        viewModel.executePanicWipe()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonDanger)
-                ) { Text("SHRED NOW") }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { panicStep = 0 }) { Text("Abort") }
-            }
-        )
-    }
-
     activeGuideId?.takeIf {
         it != PlatformGuideId.SUPABASE_CLOUD || BuildConfig.DEBUG || cloudRole == CloudUserRole.OWNER
     }?.let { guideId ->
         PlatformGuideBottomSheet(
             guideId = guideId,
             onDismiss = { activeGuideId = null },
-            onToast = { viewModel.postToast(it) },
-            onRunInTerminal = { command ->
-                activeGuideId = null
-                onRunGuideCommandInTerminal(command)
-            }
+            onToast = { viewModel.postToast(it) }
         )
     }
 }
@@ -1623,6 +1510,73 @@ private fun ProviderSettingsHeader(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun ProviderStatusAccordion(
+    title: String,
+    subtitle: String,
+    status: String,
+    statusColor: Color,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = statusColor.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.36f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.size(6.dp),
+                        shape = CircleShape,
+                        color = statusColor
+                    ) {}
+                    Text(status, style = MaterialTheme.typography.labelSmall, color = statusColor, maxLines = 1)
+                }
+            }
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title"
+            )
+        }
+    }
+}
+
+@Composable
+private fun alertStatusColor(status: String): Color {
+    return when (status) {
+        "success" -> omniAlertColor(OmniAlertKind.SUCCESS)
+        "warning" -> omniAlertColor(OmniAlertKind.WARNING)
+        "info" -> omniAlertColor(OmniAlertKind.INFO)
+        else -> omniAlertColor(OmniAlertKind.DANGER)
     }
 }
 

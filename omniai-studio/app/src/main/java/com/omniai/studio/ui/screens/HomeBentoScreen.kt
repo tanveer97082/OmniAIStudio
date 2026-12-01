@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,7 +65,7 @@ import com.omniai.studio.viewmodel.OmniAiViewModel
  * v5.1 Bento Command Dashboard (Default Home Tab).
  * - Hero Card: Active Niche + Next Suggested Video Episode with 1-tap "Auto-Type & Create".
  * - 2-Column Row 1: Kaggle GPU Quota (circular progress ring X/30h) + Active Project (pending diff + 1-tap Push).
- * - 2-Column Row 2: Quick AI Voice + Open Terminal.
+ * - Quick AI Voice action.
  * - Recent Activity Strip: Last 2 chats or rendered videos.
  */
 @Composable
@@ -76,7 +75,6 @@ fun HomeBentoScreen(
     onOpenQuickVoice: () -> Unit,
     onOpenStudio: () -> Unit,
     onOpenProjects: () -> Unit,
-    onOpenTerminal: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onOpenGallery: () -> Unit
 ) {
@@ -380,75 +378,38 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
             }
         }
 
-        // 2-COLUMN BENTO ROW 2: Quick AI Voice + Open Terminal
+        // QUICK AI VOICE
         item {
-            Row(
+            OmniSurfaceCard(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(OmniDesignTokens.ItemGap)
+                onClick = onOpenQuickVoice
             ) {
-                OmniSurfaceCard(
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenQuickVoice
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(primaryColor.omniAccentContainer()),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(primaryColor.omniAccentContainer()),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Mic,
-                            contentDescription = null,
-                            tint = primaryColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = "Quick AI Voice",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Speak in EN / HI",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-
-                OmniSurfaceCard(
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenTerminal
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldAccent.omniAccentContainer()),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Terminal,
-                            contentDescription = null,
-                            tint = EmeraldAccent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = "Open Terminal",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "OmniCLI & Git Shell",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = "Quick AI Voice",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Speak in EN / HI",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
 

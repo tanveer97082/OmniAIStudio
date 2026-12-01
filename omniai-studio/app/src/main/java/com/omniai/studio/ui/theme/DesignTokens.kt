@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,39 +52,62 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Unified v5.1 Design System tokens and reusable primitives for OmniAI-Studio.
+ * Monochrome surfaces and semantic alert tokens for OmniAI-Studio.
  *
- * Surface Hierarchy (AMOLED / Dark Default):
- * - Canvas Background: #09090C
- * - Primary Card Surface (Level 1): #13131A with 1dp subtle border #232330
- * - Elevated Input / Sheet Surface (Level 2): #1B1B25
- * - Accent Highlights: Dynamic user-chosen accent with 12% alpha containers for chips/badges
+ * Dark surface hierarchy: #000000, #0E0E11, #17171C, #24242A.
+ * Light surface hierarchy: #FFFFFF, #F5F5F7, #EAEAEF, #E2E2E8.
+ * Semantic alert colors are reserved for statuses, warnings, and destructive actions.
  *
  * Strict Spacing Grid:
  * - Screen horizontal padding: 16dp
- * - Vertical section gap: 20dp
- * - Card inner padding: 16dp
+ * - Vertical section gap: 12dp
+ * - Card inner padding: 12dp
  * - Minimum touch target: 48dp
  * - Max 2 primary actions visible per card (secondary actions in overflow DropdownMenu)
  */
 object OmniDesignTokens {
-    // Surface Hierarchy
-    val CanvasBackground = Color(0xFF09090C)
-    val CardSurfaceLevel1 = Color(0xFF13131A)
-    val CardBorderSubtle = Color(0xFF232330)
-    val ElevatedSurfaceLevel2 = Color(0xFF1B1B25)
-    val SubtleDivider = Color(0xFF232330)
+    val Background = Color(0xFF000000)
+    val Surface = Color(0xFF0E0E11)
+    val SurfaceElevated = Color(0xFF17171C)
+    val BorderSubtle = Color(0xFF24242A)
+    val Primary = Color(0xFFFFFFFF)
+    val OnPrimary = Color(0xFF000000)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFF8E8E93)
 
-    // Semantic Status Colors
-    val StatusSuccess = EmeraldAccent
-    val StatusWarning = AmberWarning
-    val StatusDanger = CrimsonDanger
-    val StatusInfo = CyanSecondary
+    val LightBackground = Color(0xFFFFFFFF)
+    val LightSurface = Color(0xFFF5F5F7)
+    val LightSurfaceElevated = Color(0xFFEAEAEF)
+    val LightBorderSubtle = Color(0xFFE2E2E8)
+    val LightPrimary = Color(0xFF000000)
+    val LightOnPrimary = Color(0xFFFFFFFF)
+    val LightTextPrimary = Color(0xFF000000)
+    val LightTextSecondary = Color(0xFF636366)
+
+    val AlertSuccess = Color(0xFF22C55E)
+    val AlertWarning = Color(0xFFF59E0B)
+    val AlertDanger = Color(0xFFEF4444)
+    val AlertInfo = Color(0xFF3B82F6)
+    val LightAlertSuccess = Color(0xFF16A34A)
+    val LightAlertWarning = Color(0xFFD97706)
+    val LightAlertDanger = Color(0xFFDC2626)
+    val LightAlertInfo = Color(0xFF2563EB)
+
+    // Compatibility aliases for existing screens and components.
+    val CanvasBackground = Background
+    val CardSurfaceLevel1 = Surface
+    val CardBorderSubtle = BorderSubtle
+    val ElevatedSurfaceLevel2 = SurfaceElevated
+    val SubtleDivider = BorderSubtle
+    val StatusSuccess = AlertSuccess
+    val StatusWarning = AlertWarning
+    val StatusDanger = AlertDanger
+    val StatusInfo = AlertInfo
 
     // Strict Spacing Grid
     val ScreenHorizontalPadding: Dp = 16.dp
-    val SectionVerticalGap: Dp = 20.dp
-    val CardInnerPadding: Dp = 16.dp
+    val SectionVerticalGap: Dp = 12.dp
+    val CardInnerPadding: Dp = 12.dp
     val ItemGap: Dp = 12.dp
     val CompactGap: Dp = 8.dp
     val MinTouchTarget: Dp = 48.dp
@@ -91,14 +115,32 @@ object OmniDesignTokens {
 
     // Radii & Borders
     val BorderWidth: Dp = 1.dp
-    val CardRadius: Dp = 16.dp
+    val CardRadius: Dp = 12.dp
     val SheetRadius: Dp = 24.dp
     val CapsuleRadius: Dp = 28.dp
     val ChipRadius: Dp = 12.dp
 
     // Dynamic Accent Alpha
     const val AccentContainerAlpha: Float = 0.12f
-    const val AccentBorderAlpha: Float = 0.36f
+    const val AccentBorderAlpha: Float = 0.12f
+}
+
+enum class OmniAlertKind {
+    SUCCESS,
+    WARNING,
+    DANGER,
+    INFO
+}
+
+@Composable
+fun omniAlertColor(kind: OmniAlertKind): Color {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    return when (kind) {
+        OmniAlertKind.SUCCESS -> if (isLight) OmniDesignTokens.LightAlertSuccess else OmniDesignTokens.AlertSuccess
+        OmniAlertKind.WARNING -> if (isLight) OmniDesignTokens.LightAlertWarning else OmniDesignTokens.AlertWarning
+        OmniAlertKind.DANGER -> if (isLight) OmniDesignTokens.LightAlertDanger else OmniDesignTokens.AlertDanger
+        OmniAlertKind.INFO -> if (isLight) OmniDesignTokens.LightAlertInfo else OmniDesignTokens.AlertInfo
+    }
 }
 
 /**
@@ -112,8 +154,7 @@ fun Color.omniAccentContainer(): Color = this.copy(alpha = OmniDesignTokens.Acce
 fun Color.omniAccentBorder(): Color = this.copy(alpha = OmniDesignTokens.AccentBorderAlpha)
 
 /**
- * Level 1 primary card enforcing #13131A surface (or active theme surface),
- * 1dp #232330 border, and 16dp internal padding.
+ * Level 1 card using the active theme surface, subtle 1dp border, and compact padding.
  */
 @Composable
 fun OmniSurfaceCard(
@@ -164,7 +205,7 @@ fun OmniSurfaceCard(
 }
 
 /**
- * Compact accent-tinted pill badge using the 12% alpha container rule.
+ * Compact pill badge with a subtle accent tint.
  */
 @Composable
 fun OmniAccentBadge(

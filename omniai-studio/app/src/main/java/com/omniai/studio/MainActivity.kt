@@ -14,13 +14,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieCreation
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,9 +33,10 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -62,18 +69,22 @@ import com.omniai.studio.ui.screens.ContentHubScreen
 import com.omniai.studio.ui.screens.DecoySandboxScreen
 import com.omniai.studio.ui.screens.DownloadsGalleryScreen
 import com.omniai.studio.ui.screens.HomeBentoScreen
+import com.omniai.studio.ui.screens.InAppUpdateDialog
 import com.omniai.studio.ui.screens.InitialSetupScreen
 import com.omniai.studio.ui.screens.PendingApprovalLockScreen
 import com.omniai.studio.ui.screens.ProjectDashboardScreen
-import com.omniai.studio.ui.screens.ResearchLabScreen
+import com.omniai.studio.ui.screens.ProfileManagementScreen
 import com.omniai.studio.ui.screens.SettingsHubScreen
-import com.omniai.studio.ui.screens.TerminalScreen
 import com.omniai.studio.ui.screens.UiThemeStudioScreen
 import com.omniai.studio.ui.screens.VaultSettingsScreen
 import com.omniai.studio.ui.screens.VideoDirectorScreen
 import com.omniai.studio.ui.screens.VideoMergerScreen
 import com.omniai.studio.ui.theme.OmniAiAmoledTheme
+import com.omniai.studio.ui.theme.OmniAlertKind
+import com.omniai.studio.ui.theme.omniAlertColor
 import com.omniai.studio.viewmodel.OmniAiViewModel
+import com.omniai.studio.worker.OtaUpdatePreferences
+import com.omniai.studio.worker.UpdateNotificationHelper
 
 private fun legacyIndexToTab(index: Int): StudioTabId = when (index) {
     0 -> StudioTabId.CHAT
@@ -81,11 +92,10 @@ private fun legacyIndexToTab(index: Int): StudioTabId = when (index) {
     2 -> StudioTabId.MERGER
     3 -> StudioTabId.GALLERY
     4 -> StudioTabId.VAULT
-    5 -> StudioTabId.TERMINAL
+    5 -> StudioTabId.HOME
     6 -> StudioTabId.CONTENT_HUB
     7 -> StudioTabId.PROJECTS
     8 -> StudioTabId.HOME
-    9 -> StudioTabId.RESEARCH
     else -> StudioTabId.HOME
 }
 
@@ -98,6 +108,12 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_LAUNCH_BACKUP_CENTER = "LAUNCH_BACKUP_CENTER"
         const val EXTRA_OPEN_SOCIAL_POST_ID = "OPEN_SOCIAL_POST_ID"
         const val EXTRA_OPEN_SOCIAL_PLATFORM = "OPEN_SOCIAL_PLATFORM"
+        const val EXTRA_OPEN_UPDATE_DIALOG = "EXTRA_OPEN_UPDATE_DIALOG"
+        const val EXTRA_AUTO_START_DOWNLOAD = "EXTRA_AUTO_START_DOWNLOAD"
+        const val EXTRA_OTA_ACTION = "EXTRA_OTA_ACTION"
+        const val EXTRA_OTA_TAG = "EXTRA_OTA_TAG"
+        const val OTA_ACTION_OPEN_DIALOG = "OPEN_DIALOG"
+        const val OTA_ACTION_DOWNLOAD_NOW = "DOWNLOAD_NOW"
     }
 
     private val viewModel: OmniAiViewModel by viewModels()
@@ -139,11 +155,14 @@ class MainActivity : FragmentActivity() {
 
                 // "NONE" | "SETTINGS_HUB" | "THEME_STUDIO" | "BACKUP_CENTER" | "ANALYTICS" | "CHAIN_RUNNER"
                 var activeOverlay by rememberSaveable { mutableStateOf("NONE") }
+                var profileReturnOverlay by rememberSaveable { mutableStateOf("NONE") }
+                var profileRelatedReturnOverlay by rememberSaveable { mutableStateOf("NONE") }
                 var continuedOffline by rememberSaveable { mutableStateOf(false) }
                 var showCommandPalette by remember { mutableStateOf(false) }
-                var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
-                var newWorkspaceName by remember { mutableStateOf("") }
-                var newWorkspaceDesc by remember { mutableStateOf("") }
+                var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
+                var autoStartUpdateDownload by rememberSaveable { mutableStateOf(false) }
+                var requestedOtaTag by rememberSaveable { mutableStateOf<String?>(null) }
+                var dismissUpdateBanner by rememberSaveable { mutableStateOf(false) }
 
                 // Distraction-free chrome hiding states (Chat Zen Focus Mode & Full-Screen Code Editor)
                 var isZenFocusMode by rememberSaveable { mutableStateOf(false) }
@@ -164,6 +183,8 @@ class MainActivity : FragmentActivity() {
                 val pendingOpenBackupCenter by viewModel.pendingOpenBackupCenter.collectAsState()
                 val pendingLaunchTab by viewModel.pendingLaunchTab.collectAsState()
                 val pendingOpenSocialPostId by viewModel.pendingOpenSocialPostId.collectAsState()
+                val pendingUpdateDialog by viewModel.pendingUpdateDialog.collectAsState()
+                val otaState by viewModel.otaState.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 val pinnedBottomTabs = uiConfig.bottomNavTabs
@@ -183,11 +204,6 @@ class MainActivity : FragmentActivity() {
                     if (target != StudioTabId.CHAT) isZenFocusMode = false
                     if (target != StudioTabId.PROJECTS) isFullscreenCodeEditor = false
                     selectedTabName = target.name
-                }
-
-                fun runGuideCommandInTerminal(command: String) {
-                    navigateToTab(StudioTabId.TERMINAL)
-                    viewModel.executeTerminalCommand(command)
                 }
 
                 LaunchedEffect(flagSecure) {
@@ -226,6 +242,16 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
+                LaunchedEffect(pendingUpdateDialog) {
+                    pendingUpdateDialog?.let { request ->
+                        showUpdateDialog = true
+                        autoStartUpdateDownload = request.autoStartDownload
+                        requestedOtaTag = request.tagName
+                        dismissUpdateBanner = false
+                        viewModel.consumeUpdateDialogRequest()
+                    }
+                }
+
                 LaunchedEffect(toastMessage) {
                     toastMessage?.let { msg ->
                         snackbarHostState.showSnackbar(msg)
@@ -256,6 +282,7 @@ class MainActivity : FragmentActivity() {
                         onSelectTab = { target -> navigateToTab(target) },
                         onOpenOverlay = { overlay ->
                             tapHaptic()
+                            if (overlay == "PROFILE_MANAGEMENT") profileReturnOverlay = activeOverlay
                             if (overlay != "NONE") {
                                 isZenFocusMode = false
                                 isFullscreenCodeEditor = false
@@ -266,15 +293,10 @@ class MainActivity : FragmentActivity() {
                             tapHaptic()
                             showCommandPalette = true
                         },
-                        onCreateWorkspaceClick = {
-                            tapHaptic()
-                            showCreateWorkspaceDialog = true
-                        },
                         floatingActionButton = {
                             if (activeOverlay == "NONE" && uiConfig.quickFabAction != QuickFabAction.DISABLED) {
                                 val fabIcon = when (uiConfig.quickFabAction) {
                                     QuickFabAction.VOICE_CHAT -> Icons.Filled.Mic
-                                    QuickFabAction.QUICK_TERMINAL -> Icons.Filled.Terminal
                                     QuickFabAction.OCR_SCAN -> Icons.Filled.DocumentScanner
                                     QuickFabAction.NEW_VIDEO -> Icons.Filled.MovieCreation
                                     QuickFabAction.GIT_AUTO_PUSH -> Icons.Filled.CloudUpload
@@ -287,9 +309,6 @@ class MainActivity : FragmentActivity() {
                                             QuickFabAction.VOICE_CHAT -> {
                                                 navigateToTab(StudioTabId.CHAT)
                                                 viewModel.triggerVoiceAutoLaunch()
-                                            }
-                                            QuickFabAction.QUICK_TERMINAL -> {
-                                                navigateToTab(StudioTabId.TERMINAL)
                                             }
                                             QuickFabAction.OCR_SCAN -> {
                                                 navigateToTab(StudioTabId.CHAT)
@@ -328,12 +347,33 @@ class MainActivity : FragmentActivity() {
                                     onOpenCloudAccount = { activeOverlay = "CLOUD_ACCOUNT" },
                                     onOpenAnalytics = { activeOverlay = "ANALYTICS" },
                                     onOpenThemeStudio = { activeOverlay = "THEME_STUDIO" },
-                                    onRunGuideCommandInTerminal = ::runGuideCommandInTerminal
+                                    onOpenProfileManagement = {
+                                        profileReturnOverlay = "SETTINGS_HUB"
+                                        activeOverlay = "PROFILE_MANAGEMENT"
+                                    },
+                                    onOpenUpdateDialog = {
+                                        showUpdateDialog = true
+                                        autoStartUpdateDownload = false
+                                    }
+                                )
+                                "PROFILE_MANAGEMENT" -> ProfileManagementScreen(
+                                    viewModel = viewModel,
+                                    onBack = { activeOverlay = profileReturnOverlay },
+                                    onOpenCloudAccount = {
+                                        profileRelatedReturnOverlay = "PROFILE_MANAGEMENT"
+                                        activeOverlay = "CLOUD_ACCOUNT"
+                                    },
+                                    onOpenBackupCenter = {
+                                        profileRelatedReturnOverlay = "PROFILE_MANAGEMENT"
+                                        activeOverlay = "BACKUP_CENTER"
+                                    }
                                 )
                                 "CLOUD_ACCOUNT" -> CloudAccountScreen(
                                     viewModel = viewModel,
-                                    onBack = { activeOverlay = "NONE" },
-                                    onRunGuideCommandInTerminal = ::runGuideCommandInTerminal
+                                    onBack = {
+                                        activeOverlay = profileRelatedReturnOverlay
+                                        profileRelatedReturnOverlay = "NONE"
+                                    }
                                 )
                                 "THEME_STUDIO" -> UiThemeStudioScreen(
                                     viewModel = viewModel,
@@ -341,8 +381,10 @@ class MainActivity : FragmentActivity() {
                                 )
                                 "BACKUP_CENTER" -> BackupSyncCenterScreen(
                                     viewModel = viewModel,
-                                    onBack = { activeOverlay = "NONE" },
-                                    onRunGuideCommandInTerminal = ::runGuideCommandInTerminal
+                                    onBack = {
+                                        activeOverlay = profileRelatedReturnOverlay
+                                        profileRelatedReturnOverlay = "NONE"
+                                    }
                                 )
                                 "ANALYTICS" -> AnalyticsScreen(
                                     viewModel = viewModel,
@@ -364,7 +406,6 @@ class MainActivity : FragmentActivity() {
                                             },
                                             onOpenStudio = { navigateToTab(StudioTabId.DIRECTOR) },
                                             onOpenProjects = { navigateToTab(StudioTabId.PROJECTS) },
-                                            onOpenTerminal = { navigateToTab(StudioTabId.TERMINAL) },
                                             onOpenAnalytics = { activeOverlay = "ANALYTICS" },
                                             onOpenGallery = { navigateToTab(StudioTabId.GALLERY) }
                                         )
@@ -382,11 +423,6 @@ class MainActivity : FragmentActivity() {
                                             onOpenContentHub = { navigateToTab(StudioTabId.CONTENT_HUB) }
                                         )
                                         StudioTabId.MERGER -> VideoMergerScreen(viewModel = viewModel)
-                                        StudioTabId.TERMINAL -> TerminalScreen(
-                                            viewModel = viewModel,
-                                            activity = this@MainActivity,
-                                            biometricManager = app.biometricAuthManager
-                                        )
                                         StudioTabId.GALLERY -> DownloadsGalleryScreen(
                                             viewModel = viewModel,
                                             onOpenContentHub = { navigateToTab(StudioTabId.CONTENT_HUB) },
@@ -397,7 +433,6 @@ class MainActivity : FragmentActivity() {
                                             onResumeChat = { navigateToTab(StudioTabId.CHAT) },
                                             onOpenDirector = { navigateToTab(StudioTabId.DIRECTOR) }
                                         )
-                                        StudioTabId.RESEARCH -> ResearchLabScreen(viewModel = viewModel)
                                         StudioTabId.PROJECTS -> ProjectDashboardScreen(
                                             viewModel = viewModel,
                                             onOpenChat = { navigateToTab(StudioTabId.CHAT) },
@@ -410,10 +445,7 @@ class MainActivity : FragmentActivity() {
                                             activity = this@MainActivity,
                                             biometricManager = app.biometricAuthManager,
                                             viewModel = viewModel,
-                                            onOpenSettingsHub = { activeOverlay = "SETTINGS_HUB" },
-                                            onOpenBackupCenter = { activeOverlay = "BACKUP_CENTER" },
-                                            onOpenCloudAccount = { activeOverlay = "CLOUD_ACCOUNT" },
-                                            onRunGuideCommandInTerminal = ::runGuideCommandInTerminal
+                                            onOpenCloudAccount = { activeOverlay = "CLOUD_ACCOUNT" }
                                         )
                                     }
                                 }
@@ -424,6 +456,60 @@ class MainActivity : FragmentActivity() {
                         InitialSetupScreen(
                             viewModel = viewModel,
                             onCompleted = { selectedTabName = StudioTabId.HOME.name }
+                        )
+                    }
+
+                    if (appSettings.initialSetupComplete && otaState.updateAvailable && !dismissUpdateBanner) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = MaterialTheme.shapes.medium,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clickable {
+                                        showUpdateDialog = true
+                                        autoStartUpdateDownload = false
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(8.dp),
+                                    color = omniAlertColor(OmniAlertKind.INFO),
+                                    shape = CircleShape
+                                ) {}
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Update v${otaState.latestRelease?.tagName ?: ""} ready — Tap to download",
+                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                TextButton(onClick = { dismissUpdateBanner = true }) {
+                                    Text("Dismiss")
+                                }
+                            }
+                        }
+                    }
+
+                    if (showUpdateDialog) {
+                        InAppUpdateDialog(
+                            viewModel = viewModel,
+                            autoStartDownload = autoStartUpdateDownload,
+                            notificationTag = requestedOtaTag,
+                            onDismiss = {
+                                showUpdateDialog = false
+                                autoStartUpdateDownload = false
+                                requestedOtaTag = null
+                            }
                         )
                     }
 
@@ -439,52 +525,6 @@ class MainActivity : FragmentActivity() {
                             onDismiss = { showCommandPalette = false },
                             onNavigateTab = { target -> navigateToTab(target) },
                             onOpenOverlay = { overlay -> activeOverlay = overlay }
-                        )
-                    }
-
-                    // Create Custom Workspace Dialog
-                    if (appSettings.initialSetupComplete && showCreateWorkspaceDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showCreateWorkspaceDialog = false },
-                            containerColor = colorScheme.surface,
-                            title = { Text("New Workspace Profile") },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        "Chats, long-term Memory Facts, and Storyboards are isolated per workspace.",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colorScheme.onSurfaceVariant
-                                    )
-                                    OutlinedTextField(
-                                        value = newWorkspaceName,
-                                        onValueChange = { newWorkspaceName = it },
-                                        label = { Text("Workspace Name (e.g. Client Agency)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    OutlinedTextField(
-                                        value = newWorkspaceDesc,
-                                        onValueChange = { newWorkspaceDesc = it },
-                                        label = { Text("Description (Optional)") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            },
-                            confirmButton = {
-                                Button(
-                                    onClick = {
-                                        viewModel.createWorkspace(newWorkspaceName, newWorkspaceDesc)
-                                        newWorkspaceName = ""
-                                        newWorkspaceDesc = ""
-                                        showCreateWorkspaceDialog = false
-                                    },
-                                    enabled = newWorkspaceName.isNotBlank()
-                                ) { Text("Create") }
-                            },
-                            dismissButton = {
-                                OutlinedButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") }
-                            }
                         )
                     }
 
@@ -579,6 +619,22 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIncomingShareIntent(incoming: Intent?) {
         if (incoming == null) return
+        val otaAction = incoming.getStringExtra(EXTRA_OTA_ACTION)
+        val otaTag = incoming.getStringExtra(EXTRA_OTA_TAG)
+        val openUpdateDialog = incoming.getBooleanExtra(EXTRA_OPEN_UPDATE_DIALOG, false)
+        val autoStartUpdateDownload = incoming.getBooleanExtra(EXTRA_AUTO_START_DOWNLOAD, false)
+        val notificationAction = otaAction == OTA_ACTION_OPEN_DIALOG || otaAction == OTA_ACTION_DOWNLOAD_NOW
+        if (notificationAction || openUpdateDialog || autoStartUpdateDownload) {
+            val shouldAutoDownload = otaAction == OTA_ACTION_DOWNLOAD_NOW || autoStartUpdateDownload
+            if (otaAction == OTA_ACTION_DOWNLOAD_NOW) {
+                UpdateNotificationHelper.cancel(this)
+            }
+            incoming.removeExtra(EXTRA_OTA_ACTION)
+            incoming.removeExtra(EXTRA_OTA_TAG)
+            incoming.removeExtra(EXTRA_OPEN_UPDATE_DIALOG)
+            incoming.removeExtra(EXTRA_AUTO_START_DOWNLOAD)
+            viewModel.queueUpdateDialog(shouldAutoDownload, otaTag)
+        }
         if (incoming.getBooleanExtra(QuickVoiceTileService.EXTRA_LAUNCH_VOICE_CHAT, false) ||
             incoming.getBooleanExtra(EXTRA_LAUNCH_VOICE_CHAT, false)
         ) {
@@ -640,6 +696,13 @@ class MainActivity : FragmentActivity() {
             if (shouldLock) {
                 viewModel.lockApp()
             }
+        }
+        if (app.settingsRepository.current.otaAutoCheckEnabled &&
+            viewModel.pendingUpdateDialog.value == null &&
+            OtaUpdatePreferences.shouldRunSilentCheck(this)
+        ) {
+            OtaUpdatePreferences.recordSilentCheck(this)
+            viewModel.checkGitHubOtaUpdate(silent = true)
         }
     }
 }

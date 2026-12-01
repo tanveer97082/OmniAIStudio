@@ -118,8 +118,7 @@ private fun formatRelativeSyncTime(epochMs: Long): String {
 @Composable
 fun CloudAccountScreen(
     viewModel: OmniAiViewModel,
-    onBack: () -> Unit,
-    onRunGuideCommandInTerminal: (String) -> Unit = {}
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -504,11 +503,7 @@ fun CloudAccountScreen(
         PlatformGuideBottomSheet(
             guideId = PlatformGuideId.SUPABASE_CLOUD,
             onDismiss = { showSupabaseGuide = false },
-            onToast = { viewModel.postToast(it) },
-            onRunInTerminal = { cmd ->
-                showSupabaseGuide = false
-                onRunGuideCommandInTerminal(cmd)
-            }
+            onToast = { viewModel.postToast(it) }
         )
     }
 }

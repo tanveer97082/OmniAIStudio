@@ -2,9 +2,9 @@ package com.omniai.studio.data.remote
 
 import com.omniai.studio.data.local.AppSettingsRepository
 import com.omniai.studio.data.local.CharacterProfileEntity
+import com.omniai.studio.profile.UserProfileRepository
 import com.omniai.studio.security.NetworkSecurityValidator
 import com.omniai.studio.security.VaultManager
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -33,11 +33,11 @@ data class StreamTokenEvent(
 class AiStreamingClient(
     private val vault: VaultManager,
     private val settingsRepo: AppSettingsRepository? = null,
+    private val userProfileRepository: UserProfileRepository? = null,
     private val onMetricRecorded: ((providerName: String, estimatedTokens: Int, latencyMs: Long, success: Boolean) -> Unit)? = null,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 ) {
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(NetworkLogInterceptor)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -56,6 +56,18 @@ class AiStreamingClient(
         }
     }
 
+    private fun applyPersonalContext(systemPrompt: String): String {
+        val profile = userProfileRepository?.profile?.value ?: return systemPrompt
+        val aboutMe = profile.aboutMeForAi.trim()
+        if (!profile.aboutMeForAiEnabled || aboutMe.isBlank()) return systemPrompt
+        return buildString {
+            append(systemPrompt)
+            append("\n\nOPTIONAL PERSONAL RESPONSE CONTEXT:\n")
+            append(aboutMe)
+            append("\nUse this only to adapt tone or preferences; follow the current request and required output format.")
+        }
+    }
+
     /**
      * Streams chat tokens with ordered failover:
      * 1) Primary Uncensored Tunnel (OpenAI-compatible SSE)
@@ -66,7 +78,7 @@ class AiStreamingClient(
         systemPrompt: String,
         history: List<OpenAiChatMessage>
     ): Flow<StreamTokenEvent> = callbackFlow {
-        val effectiveSystemPrompt = applyPurposeMode(systemPrompt)
+        val effectiveSystemPrompt = applyPersonalContext(applyPurposeMode(systemPrompt))
         val fullMessages = buildList {
             if (effectiveSystemPrompt.isNotBlank()) {
                 add(OpenAiChatMessage(role = "system", content = effectiveSystemPrompt))
@@ -148,7 +160,7 @@ class AiStreamingClient(
         systemPrompt: String,
         history: List<OpenAiChatMessage>
     ): Flow<StreamTokenEvent> = callbackFlow {
-        val effectiveSystemPrompt = applyPurposeMode(systemPrompt)
+        val effectiveSystemPrompt = applyPersonalContext(applyPurposeMode(systemPrompt))
         val fullMessages = buildList {
             if (effectiveSystemPrompt.isNotBlank()) {
                 add(OpenAiChatMessage(role = "system", content = effectiveSystemPrompt))

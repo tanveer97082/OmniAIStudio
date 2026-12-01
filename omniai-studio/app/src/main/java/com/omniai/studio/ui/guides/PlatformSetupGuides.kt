@@ -21,7 +21,6 @@ data class GuidePortalLink(
 data class GuideCommandBlock(
     val title: String,
     val command: String,
-    val canRunInTerminal: Boolean = false,
     val note: String = ""
 )
 
@@ -74,8 +73,7 @@ for line in tunnel.stdout:
 server.wait()
     """.trimIndent()
 
-    private val termuxLocalGgufCommand = """
-echo "allow-external-apps=true" >> ~/.termux/termux.properties && termux-reload-settings
+    private val localGgufCommand = """
 pkg update -y && pkg install -y llama-cpp
 llama-server -m ~/models/llama-3-8b-uncensored-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096
     """.trimIndent()
@@ -187,9 +185,9 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
     val allGuides: List<PlatformGuideSpec> = listOf(
         PlatformGuideSpec(
             id = PlatformGuideId.UNCENSORED_TUNNEL,
-            title = "Uncensored AI (Colab / Termux Tunnel)",
+            title = "Uncensored AI (Colab / Local Server)",
             badge = "Primary LLM",
-            summary = "Run an uncensored Llama-3 8B GGUF server on a free Google Colab T4 GPU or locally in Android Termux and connect via OpenAI-compatible /v1 URL.",
+            summary = "Run an uncensored Llama-3 8B GGUF server on a free Google Colab T4 GPU or a local server and connect via an OpenAI-compatible /v1 URL.",
             portals = listOf(
                 GuidePortalLink("Open Google Colab", "https://colab.research.google.com")
             ),
@@ -197,20 +195,18 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 "Open Google Colab, create a new notebook, and switch Runtime -> Change runtime type -> T4 GPU.",
                 "Paste Command 1 below into a single code cell and press Run. Wait ~45 seconds for the model weights and Cloudflare Tunnel to start.",
                 "Copy the printed https://xxxx.trycloudflare.com/v1 URL and paste it into Primary Uncensored Tunnel URL in OmniAI Vault.",
-                "Or, to run 100% offline on-device via Termux, paste Command 2 into Termux, then tap 'Scan Localhost' in Vault to auto-bind http://127.0.0.1:8080/v1."
+                "For offline on-device inference, run Command 2 in Termux manually, then tap 'Scan Localhost' in Vault to auto-bind http://127.0.0.1:8080/v1."
             ),
             commands = listOf(
                 GuideCommandBlock(
                     title = "Command 1 · Colab 1-Cell Uncensored Llama-3 8B + Cloudflare Tunnel",
                     command = colabUncensoredTunnelScript,
-                    canRunInTerminal = false,
                     note = "Paste into a single Google Colab T4 cell. Prints your live https://xxxx.trycloudflare.com/v1 endpoint."
                 ),
                 GuideCommandBlock(
-                    title = "Command 2 · Termux Local GGUF Server + External Apps Bridge",
-                    command = termuxLocalGgufCommand,
-                    canRunInTerminal = true,
-                    note = "Enables Termux RUN_COMMAND bridge and starts a local llama-server on 127.0.0.1:8080."
+                    title = "Command 2 · Termux Local GGUF Server",
+                    command = localGgufCommand,
+                    note = "Starts a local llama-server on 127.0.0.1:8080."
                 )
             )
         ),
@@ -226,13 +222,12 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 "Sign in to Hugging Face and open Settings -> Access Tokens via the Open Portal button below.",
                 "Click 'Create new token', choose Fine-grained (or Read), and ensure 'Make calls to Inference Providers' is checked.",
                 "Copy the generated hf_... token and paste it into Secondary Hugging Face Token in Vault.",
-                "Optional: verify your token right now in Terminal using the curl test command below."
+                "Optional: verify your token by copying the curl test command below."
             ),
             commands = listOf(
                 GuideCommandBlock(
                     title = "Verify HF_TOKEN against router.huggingface.co/v1",
                     command = hfCurlTestCommand,
-                    canRunInTerminal = true,
                     note = "Replace YOUR_HF_TOKEN before running to verify chat completions."
                 )
             )
@@ -255,7 +250,6 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "Test Gemini 2.5 Flash Key via curl",
                     command = geminiCurlTestCommand,
-                    canRunInTerminal = true,
                     note = "Replace YOUR_AIza_KEY with your generated key."
                 )
             )
@@ -279,7 +273,6 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "Verify Groq / OpenRouter /models Endpoint",
                     command = groqOpenRouterCurlCommand,
-                    canRunInTerminal = true,
                     note = "Preserves OpenAI-compatible Bearer auth for both providers."
                 )
             )
@@ -302,13 +295,11 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "Push Worker Script to Kaggle via CLI",
                     command = kagglePushCommand,
-                    canRunInTerminal = true,
                     note = "Pushes kaggle_worker/video_worker.py + kernel-metadata.json."
                 ),
                 GuideCommandBlock(
                     title = "Exact Kaggle Notebook Secret Names (Add-ons -> Secrets)",
                     command = kaggleSecretsReference,
-                    canRunInTerminal = false,
                     note = "Toggle all 4 secrets ON inside your Kaggle Notebook. Never paste secret values into scenes.json."
                 )
             )
@@ -331,7 +322,6 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "Verify GitHub Token Scopes & Identity",
                     command = githubVerifyCommand,
-                    canRunInTerminal = true,
                     note = "Replace YOUR_TOKEN with your ghp_... Personal Access Token."
                 )
             )
@@ -356,13 +346,11 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "BotFather Setup Sequence",
                     command = telegramBotFatherCommands,
-                    canRunInTerminal = false,
                     note = "Send /newbot first, then reply with your bot display name and unique *_bot username."
                 ),
                 GuideCommandBlock(
                     title = "Manual Chat ID Fetcher (Or use 1-Tap Auto-Detect in Vault)",
                     command = telegramGetUpdatesCommand,
-                    canRunInTerminal = true,
                     note = "Replace <YOUR_TOKEN> after sending a message to your bot. Look for \"chat\":{\"id\":...}."
                 )
             )
@@ -388,13 +376,11 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "15-Line Python Refresh Token Generator (Run Locally / Colab / Termux)",
                     command = youtubeRefreshTokenPythonScript,
-                    canRunInTerminal = true,
                     note = "Place your downloaded client_secret.json in the same folder. Prints YT_CLIENT_ID, YT_CLIENT_SECRET, and permanent YT_REFRESH_TOKEN."
                 ),
                 GuideCommandBlock(
                     title = "Exact Kaggle Notebook Secret Names (Direct Kaggle -> YouTube)",
                     command = youtubeKaggleSecretsReference,
-                    canRunInTerminal = false,
                     note = "Add all 3 secrets under Kaggle Notebook -> Add-ons -> Secrets and toggle them ON. Never hardcode tokens inside scenes.json."
                 )
             )
@@ -418,13 +404,11 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "Exchange Short-Lived Token for 60-Day Long-Lived Token",
                     command = metaExchangeLongTokenCurl,
-                    canRunInTerminal = true,
                     note = "Replace YOUR_META_APP_ID, YOUR_META_APP_SECRET, and YOUR_SHORT_LIVED_TOKEN."
                 ),
                 GuideCommandBlock(
                     title = "Exact Kaggle Notebook Secret Names (Meta Reels Auto-Upload)",
                     command = metaKaggleSecretsReference,
-                    canRunInTerminal = false,
                     note = "Toggle ON inside Kaggle Notebook -> Add-ons -> Secrets when Direct Kaggle -> Meta Reels Upload is enabled."
                 )
             )
@@ -450,13 +434,11 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 GuideCommandBlock(
                     title = "Verify Supabase PostgREST Health Endpoint (curl)",
                     command = supabaseCurlVerifyCommand,
-                    canRunInTerminal = true,
                     note = "Replace <project-ref> and YOUR_SUPABASE_ANON_KEY to verify live PostgREST reachability."
                 ),
                 GuideCommandBlock(
                     title = "Redirect URIs, Callback & Anti-Pause Secrets Checklist (SQL Reference)",
                     command = supabaseSqlQuickBootstrap,
-                    canRunInTerminal = false,
                     note = "Execute supabase/schema_and_rls.sql in Supabase SQL Editor first to activate tables, triggers, and strict RLS."
                 )
             )

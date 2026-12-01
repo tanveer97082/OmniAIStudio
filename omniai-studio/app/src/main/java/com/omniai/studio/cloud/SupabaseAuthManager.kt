@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import com.omniai.studio.security.VaultManager
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,7 +82,6 @@ class SupabaseAuthManager(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(NetworkLogInterceptor)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
@@ -457,6 +455,50 @@ class SupabaseAuthManager(
                     applyProfileToVault(updated)
                     refreshLocalSessionSnapshot()
                 }
+                Result.success(updated)
+            }
+        } catch (ex: Exception) {
+            Result.failure(ex)
+        }
+    }
+
+    suspend fun updateOwnProfile(displayName: String): Result<CloudUserProfile> = withContext(Dispatchers.IO) {
+        val cleanName = displayName.trim().take(80)
+        if (cleanName.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Display name cannot be blank."))
+        }
+        val token = ensureValidAccessToken().getOrElse { return@withContext Result.failure(it) }
+        val userId = vault.cloudUserId
+        if (userId.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Missing cloud user ID; please sign in again."))
+        }
+        try {
+            val encodedId = URLEncoder.encode(userId, StandardCharsets.UTF_8.name())
+            val payload = buildJsonObject {
+                put("display_name", cleanName)
+                put("last_device", deviceDisplayName())
+            }.toString()
+            val request = Request.Builder()
+                .url("${normalizedBaseUrl()}/rest/v1/user_profiles?id=eq.$encodedId")
+                .header("apikey", vault.supabaseAnonKey.trim())
+                .header("Authorization", "Bearer $token")
+                .header("Content-Type", "application/json")
+                .header("Prefer", "return=representation")
+                .patch(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Profile sync rejected (HTTP ${response.code}): ${body.take(180)}")
+                }
+                val updated = json.decodeFromString<List<CloudUserProfile>>(body).firstOrNull()
+                    ?: throw IllegalStateException("No user_profiles row updated (RLS denied or unknown user).")
+                if (updated.id != userId) {
+                    throw IllegalStateException("Supabase returned a different user profile during profile sync.")
+                }
+                applyProfileToVault(updated)
+                refreshLocalSessionSnapshot()
                 Result.success(updated)
             }
         } catch (ex: Exception) {

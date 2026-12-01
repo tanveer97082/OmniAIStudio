@@ -1,6 +1,6 @@
 # OmniAI-Studio v4.5
 
-Hardened Native Android Application (Kotlin + Jetpack Compose + Material 3 Live Theme Studio), **v4.5 Inbuilt Project Management System (Kanban Board + Monospace Code Editor + AI `### FILE:` Multi-File Splitter + Chat-to-Project Bridge), Zero-Dependency Atomic GitHub Git Data API Auto-Push/Pull Engine, Live GitHub Actions Build Monitor & 1-Tap OTA APK Installer**, v4.0 Master Niche Context Engine & Auto-Next Video Continuity, Normalized Relational Room DB v9, Unified Content DB & Social Publishing Hub, Built-in Hybrid Terminal (`LocalShellExecutor` + `OmniCLI` + Termux Bridge + Live Masked `netlog`), 4-Layer Encrypted Backup & Cloud Sync Suite, Dual-GPU Kaggle Wan 2.1 Video Rendering Worker, and Automated GitHub Actions CI/CD Monorepo.
+Hardened Native Android Application (Kotlin + Jetpack Compose + Pure Black/White Monochrome Theme with Semantic Alert Colors), **Personal Profile Management, v4.5 Project Management System (Kanban Board + Monospace Code Editor + AI `### FILE:` Multi-File Splitter + Chat-to-Project Bridge), Zero-Dependency Atomic GitHub Git Data API Auto-Push/Pull Engine, Live GitHub Actions Build Monitor & 1-Tap OTA APK Installer**, v4.0 Master Niche Context Engine & Auto-Next Video Continuity, Normalized Relational Room DB v9, Unified Content DB & Social Publishing Hub, 4-Layer Encrypted Backup & Cloud Sync Suite, Dual-GPU Kaggle Wan 2.1 Video Rendering Worker, and Automated GitHub Actions CI/CD Monorepo.
 
 ## Locked Build Matrix (Zero-Error on Ubuntu GitHub Runners)
 - **JDK**: 17 (Temurin) | **Gradle**: 8.5 | **AGP**: 8.2.2
@@ -23,9 +23,8 @@ Hardened Native Android Application (Kotlin + Jetpack Compose + Material 3 Live 
   - Uses ONLY `OkHttp3 4.12.0` + `Kotlinx Serialization` + `MessageDigest` SHA-256 + `Base64.NO_WRAP` + keystore-encrypted `GITHUB_TOKEN`.
   - Executes the full 6-step GitHub Git Data API transaction (Branch Ref + empty-repo 404/409 `README.md` bootstrap → Base Commit Tree → Base64 Blobs → Tree with `sha: null` deletions → Commit → Branch Ref PATCH) so N changed files trigger ONLY ONE GitHub Actions run.
   - `GitAutoPushWorker` (`CoroutineWorker` with `NetworkType.CONNECTED`) runs automatic background atomic pushes when `project.autoPushOnSave == true`.
-- **Chat-to-Project Bridge, OmniCLI Git Commands, Settings & Backup v45**:
+- **Chat-to-Project Bridge, Settings & Backup v45**:
   - **"Save to Project"** chip on AI chat replies containing code blocks or `### FILE:` markers (`ui/screens/SaveToProjectDialog.kt`).
-  - Hybrid Terminal `OmniCliInterpreter.kt`: `proj list`, `proj switch <slug>`, `git status`, `git push "<message>"`, `git pull`, `git actions`.
   - Settings section **3D. Project & Git Automation** (`Default GitHub Username`, `Default Branch`, `Auto-Watch GitHub Actions After Push`, `AI Auto-Commit Message`) + full AES-256-GCM Backup/Restore sync (`schemaVersion = 45`).
 
 ## v4.0 Master Niche Context Engine, Auto-Next Video Continuity & Auto-Typer
@@ -34,8 +33,8 @@ Hardened Native Android Application (Kotlin + Jetpack Compose + Material 3 Live 
 - **Auto-Next Video Continuity & Auto-Typing Prompt Selector (`niche/ContinuityEngine.kt`, `ui/components/AutoTypePromptBar.kt`)**:
   - Post-video & post-chat non-repeating command suggestions, character-by-character typewriter animation, 30-Day Series Planner (`SeriesPlannerSheet.kt`), Pre-Render Viral Hook Auditor (`ScriptAuditorDialog.kt`), and Seamless Loop Mode (`kaggle_worker/video_worker.py`).
 
-## v1.0–v3.5 Core Modules Preserved 100%
-- **Normalized Relational Content DBs & Creator Publishing Suite (`ContentHubScreen.kt`, `ContentDbExporter.kt`, `PublishReminderWorker.kt`)**, **Built-in Hybrid Terminal (`terminal/` + `TerminalScreen.kt`)**, **Deep UI Theme Studio (`UiConfigRepository.kt` + `UiThemeStudioScreen.kt`)**, **4-Layer Encrypted Backup Suite**, **Sandboxed HTML Live Previewer**, **Multi-Step Prompt Chains**, **Multi-Workspace Profiles**, **HF Model Explorer**, **Media3 Video Compressor & Merger**, **Compose Canvas Analytics**, **Webhooks**, **Dynamic Shortcuts**, **4 Pure-XML Adaptive Stealth Icons**, **Biometric + Master/Decoy Duress PIN**, **Failed PIN Auto-Wipe**, **Multi-Model Arena**, **Incognito RAM Chat**, **ML Kit OCR (HI/EN)**, **Offline PdfRenderer**, **Jsoup Web Reader**, **Character DNA**, **Kaggle Pool Auto-Rotation**, **Audio Studio**, **GitHub Remote Worker Editor**, **Tunnel Watchdog**, **RSS News Agent**, **Quick Settings Voice Tile**, and **AMOLED Home Screen Widget**.
+## v1.0–v3.5 Core Modules
+- **Normalized Relational Content DBs & Creator Publishing Suite (`ContentHubScreen.kt`, `ContentDbExporter.kt`, `PublishReminderWorker.kt`)**, **Pure Monochrome Theme Studio (`UiConfigRepository.kt` + `UiThemeStudioScreen.kt`)**, **Personal Profile Management**, **4-Layer Encrypted Backup Suite**, **Sandboxed HTML Live Previewer**, **Multi-Step Prompt Chains**, **HF Model Explorer**, **Media3 Video Compressor & Merger**, **Compose Canvas Analytics**, **Webhooks**, **Dynamic Shortcuts**, **4 Pure-XML Adaptive Stealth Icons**, **Biometric + Master/Decoy Duress PIN**, **Failed PIN Auto-Wipe**, **Multi-Model Arena**, **Incognito RAM Chat**, **ML Kit OCR (HI/EN)**, **Offline PdfRenderer**, **Jsoup Web Reader**, **Character DNA**, **Kaggle Pool Auto-Rotation**, **Audio Studio**, **GitHub Remote Worker Editor**, **Tunnel Watchdog**, **RSS News Agent**, **Quick Settings Voice Tile**, and **AMOLED Home Screen Widget**.
 
 ## GitHub Secrets Setup
 1. **Kaggle Worker Sync (`.github/workflows/sync-kaggle-worker.yml`)**:
@@ -54,11 +53,10 @@ Hardened Native Android Application (Kotlin + Jetpack Compose + Material 3 Live 
 - The app uses the signed-in user's JWT and public anon key only; never put a Supabase service-role key in the app.
 - Compatible AI-provider entries, generic platform credentials, and the optional Brave Search key are included in encrypted local backups and the OWNER-scoped credential sync; database administrators remain privileged.
 
-## Workspace Profiles & Research Lab
-- Switch or edit isolated workspace profiles (Personal, Creator Studio, Research Lab, or custom profiles) from the navigation drawer; the global AI purpose mode can be set independently.
-- Fresh installs start with a guided profile/purpose and AI-provider setup; API credentials are stored in the encrypted local vault. Existing installations are not sent through first-run setup again.
-- Research Lab supports PDF OCR/text analysis, Jupyter notebook source and saved-output inspection (notebook code is never executed), single-page web extraction, copyable LaTeX source, and local CSV line graphs.
-- Document analysis is bounded to 12 PDF pages; CSV graphs are limited to 1,000 data rows and five numeric series.
+## Personal Profile & Core Workflows
+- The navigation drawer opens Personal Profile Management for a local avatar, display name, handle, bio, contact email, device status, and activity counts. When signed in, the display name and device name sync to the user's Supabase profile; optional AI context is applied to replies only when enabled.
+- Appearance settings use monochrome black/white surfaces and reserved semantic alert colors. Existing `workspaceId` database and backup fields remain for stored-data compatibility; workspace switching and global AI-purpose controls are no longer presented.
+- Fresh installs start with a guided display-name and AI-provider setup; API credentials are stored in the encrypted local vault. Existing installations are not sent through first-run setup again.
 - The encrypted Vault supports additional OpenAI-compatible chat endpoints (including DeepSeek, OpenAI, OpenRouter, Groq, Mistral, Together, Fireworks, Cerebras, and custom endpoints) plus generic platform credential records. Generic AWS/Oracle credentials are stored securely but do not imply those vendor workflows are integrated.
 - Trend discovery is tap-to-run only: it reads Google Trends RSS and enabled RSS feeds, can use a Brave Search API key, uses the selected niche to suggest related trends, niche profiles, and themes, and is cancelled when the screen stops or the workspace changes.
 - Video Director's optional multi-character mode generates recurring named speakers. Dialogue lines can be edited per scene with independent English/Hindi male/female voices; the Kaggle worker synthesizes each speaker separately and creates speaker-labelled synchronized subtitles.

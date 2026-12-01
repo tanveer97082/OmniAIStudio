@@ -1,7 +1,6 @@
 package com.omniai.studio.data.remote
 
 import com.omniai.studio.security.VaultManager
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -21,7 +20,6 @@ class KaggleApiClient(
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 ) {
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(NetworkLogInterceptor)
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)

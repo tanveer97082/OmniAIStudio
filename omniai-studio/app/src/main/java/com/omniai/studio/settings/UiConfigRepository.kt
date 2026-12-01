@@ -8,16 +8,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
 
 @Serializable
 enum class UiThemePreset(val label: String, val tagline: String, val isLight: Boolean = false) {
     AMOLED_BLACK("AMOLED Black", "True #000000 OLED deep contrast"),
-    CYBERPUNK_NEON("Cyberpunk Neon", "Electric cyan & magenta synthwave"),
     MATERIAL_YOU("Material You", "Android 12+ dynamic wallpaper palette"),
-    MATRIX_TERMINAL("Matrix Terminal", "Classic phosphor green on obsidian"),
-    NORD_SLATE("Nord Slate", "Arctic cool slate & frost blue"),
     MINIMAL_LIGHT("Minimal Light", "Crisp daylight studio surface", isLight = true)
 }
 
@@ -25,8 +28,7 @@ enum class UiThemePreset(val label: String, val tagline: String, val isLight: Bo
 enum class ChatBubbleStyle(val label: String) {
     ROUNDED("Rounded"),
     SHARP_CYBER("Sharp Cyber"),
-    MINIMAL_FLAT("Minimal Flat"),
-    TERMINAL_MONO("Terminal Mono")
+    MINIMAL_FLAT("Minimal Flat")
 }
 
 @Serializable
@@ -46,7 +48,6 @@ enum class AppFontFamily(val label: String) {
 @Serializable
 enum class QuickFabAction(val label: String) {
     VOICE_CHAT("Voice Chat"),
-    QUICK_TERMINAL("Quick Terminal"),
     OCR_SCAN("OCR Lens Scan"),
     NEW_VIDEO("New Video"),
     GIT_AUTO_PUSH("Git Auto-Push"),
@@ -60,23 +61,21 @@ enum class StudioTabId(val label: String) {
     DIRECTOR("Studio"),
     PROJECTS("Projects"),
     MERGER("Media"),
-    TERMINAL("Terminal"),
     GALLERY("Gallery"),
     CONTENT_HUB("Content"),
-    RESEARCH("Research"),
     VAULT("Vault")
 }
 
 @Serializable
 data class UiCustomizationConfig(
     val themePreset: UiThemePreset = UiThemePreset.AMOLED_BLACK,
-    val customAccentHex: String = "#00F0FF",
+    val customAccentHex: String = "#FFFFFF",
     val useCustomAccent: Boolean = false,
     val chatBubbleStyle: ChatBubbleStyle = ChatBubbleStyle.ROUNDED,
-    val cardCornerRadiusDp: Int = 14,
+    val cardCornerRadiusDp: Int = 12,
     val uiDensity: UiDensity = UiDensity.NORMAL,
     val appFontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
-    val terminalFontSizeSp: Int = 13,
+    val fontSizeSp: Int = 14,
     val chatWallpaperPath: String = "",
     val wallpaperDimOpacity: Float = 0.65f,
     val bottomNavTabs: List<StudioTabId> = listOf(
@@ -112,10 +111,33 @@ class UiConfigRepository(private val context: Context) {
     private fun loadConfig(): UiCustomizationConfig {
         val raw = prefs.getString(KEY_CONFIG_JSON, null) ?: return UiCustomizationConfig()
         return runCatching {
-            sanitizeConfig(json.decodeFromString(UiCustomizationConfig.serializer(), raw))
+            sanitizeConfig(decodeStoredConfig(raw))
         }.getOrElse {
             UiCustomizationConfig()
         }
+    }
+
+    private fun decodeStoredConfig(raw: String): UiCustomizationConfig {
+        val stored = json.parseToJsonElement(raw).jsonObject.toMutableMap()
+        val removedTabs = setOf("TERMINAL", "RESEARCH")
+        val storedTabs = stored["bottomNavTabs"]?.jsonArray.orEmpty()
+        stored["bottomNavTabs"] = JsonArray(
+            storedTabs.filterNot { it.jsonPrimitive.content in removedTabs }
+        )
+        if (stored["defaultStartupTab"]?.jsonPrimitive?.content?.let(removedTabs::contains) == true) {
+            stored["defaultStartupTab"] = JsonPrimitive(StudioTabId.HOME.name)
+        }
+        if (stored["quickFabAction"]?.jsonPrimitive?.content == "QUICK_TERMINAL") {
+            stored["quickFabAction"] = JsonPrimitive(QuickFabAction.DISABLED.name)
+        }
+        val removedThemePresets = setOf("CYBERPUNK_NEON", "MATRIX_TERMINAL", "NORD_SLATE")
+        if (stored["themePreset"]?.jsonPrimitive?.content?.let(removedThemePresets::contains) == true) {
+            stored["themePreset"] = JsonPrimitive(UiThemePreset.AMOLED_BLACK.name)
+        }
+        if (stored["chatBubbleStyle"]?.jsonPrimitive?.content == "TERMINAL_MONO") {
+            stored["chatBubbleStyle"] = JsonPrimitive(ChatBubbleStyle.MINIMAL_FLAT.name)
+        }
+        return json.decodeFromString(UiCustomizationConfig.serializer(), JsonObject(stored).toString())
     }
 
     private fun saveConfig(updated: UiCustomizationConfig) {
@@ -136,7 +158,7 @@ class UiConfigRepository(private val context: Context) {
     fun exportThemeJson(): String = json.encodeToString(_config.value)
 
     fun importThemeJson(rawJson: String): Result<UiCustomizationConfig> = runCatching {
-        val parsed = json.decodeFromString(UiCustomizationConfig.serializer(), rawJson.trim())
+        val parsed = decodeStoredConfig(rawJson.trim())
         val sanitized = sanitizeConfig(parsed).copy(
             // Preserve local device wallpaper path if imported theme references a non-existent path
             chatWallpaperPath = parsed.chatWallpaperPath.takeIf { path ->
@@ -208,7 +230,7 @@ class UiConfigRepository(private val context: Context) {
         val validHex = if (HEX_REGEX.matches(cfg.customAccentHex.trim())) {
             cfg.customAccentHex.trim().uppercase()
         } else {
-            "#00F0FF"
+            "#FFFFFF"
         }
         val distinctTabs = cfg.bottomNavTabs.distinct().take(MAX_NAV_TABS).let { list ->
             if (list.size >= MIN_NAV_TABS) list
@@ -217,10 +239,8 @@ class UiConfigRepository(private val context: Context) {
         return cfg.copy(
             customAccentHex = validHex,
             cardCornerRadiusDp = cfg.cardCornerRadiusDp.coerceIn(0, 24),
-            terminalFontSizeSp = cfg.terminalFontSizeSp.coerceIn(10, 18),
+            fontSizeSp = cfg.fontSizeSp.coerceIn(12, 18),
             wallpaperDimOpacity = cfg.wallpaperDimOpacity.coerceIn(0.2f, 0.95f),
-            quickFabAction = cfg.quickFabAction.takeUnless { it == QuickFabAction.QUICK_TERMINAL }
-                ?: QuickFabAction.DISABLED,
             bottomNavTabs = distinctTabs,
             pinnedSettingIds = cfg.pinnedSettingIds.distinct()
         )

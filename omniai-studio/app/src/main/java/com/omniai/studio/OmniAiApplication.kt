@@ -31,6 +31,7 @@ import com.omniai.studio.media.Media3VideoMerger
 import com.omniai.studio.media.OfflineTtsHelper
 import com.omniai.studio.niche.ContinuityEngine
 import com.omniai.studio.niche.NicheContextBuilder
+import com.omniai.studio.profile.UserProfileRepository
 import com.omniai.studio.security.BiometricAuthManager
 import com.omniai.studio.security.CrashHandler
 import com.omniai.studio.security.DeviceHealthGuard
@@ -38,10 +39,8 @@ import com.omniai.studio.security.DuressPinManager
 import com.omniai.studio.security.DynamicShortcutHelper
 import com.omniai.studio.security.VaultManager
 import com.omniai.studio.settings.UiConfigRepository
-import com.omniai.studio.terminal.LocalShellExecutor
-import com.omniai.studio.terminal.OmniCliInterpreter
-import com.omniai.studio.terminal.TermuxBridge
 import com.omniai.studio.worker.OutboxFlushWorker
+import com.omniai.studio.worker.UpdateCheckWorker
 import com.omniai.studio.youtube.YouTubeAnalyticsRepository
 import com.omniai.studio.youtube.YouTubeApiClient
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +62,9 @@ class OmniAiApplication : Application() {
         private set
 
     lateinit var uiConfigRepository: UiConfigRepository
+        private set
+
+    lateinit var userProfileRepository: UserProfileRepository
         private set
 
     lateinit var database: OmniAiDatabase
@@ -111,15 +113,6 @@ class OmniAiApplication : Application() {
         private set
 
     lateinit var telegramBackupClient: TelegramBackupClient
-        private set
-
-    lateinit var localShellExecutor: LocalShellExecutor
-        private set
-
-    lateinit var termuxBridge: TermuxBridge
-        private set
-
-    lateinit var omniCliInterpreter: OmniCliInterpreter
         private set
 
     lateinit var videoMerger: Media3VideoMerger
@@ -171,12 +164,14 @@ class OmniAiApplication : Application() {
         duressPinManager = DuressPinManager(this)
         settingsRepository = AppSettingsRepository(this)
         uiConfigRepository = UiConfigRepository(this)
+        userProfileRepository = UserProfileRepository(this, settingsRepository.current.profileDisplayName)
         database = OmniAiDatabase.getInstance(this)
         contentDbExporter = ContentDbExporter(this, database)
         biometricAuthManager = BiometricAuthManager(this)
         aiClient = AiStreamingClient(
             vault = vaultManager,
             settingsRepo = settingsRepository,
+            userProfileRepository = userProfileRepository,
             onMetricRecorded = { providerName, estimatedTokens, latencyMs, success ->
                 appScope.launch {
                     runCatching {
@@ -199,15 +194,13 @@ class OmniAiApplication : Application() {
         continuityEngine = ContinuityEngine(database, aiClient, nicheContextBuilder, youTubeAnalyticsRepository)
         gitHubGitEngine = GitHubGitEngine(this, database, vaultManager)
         kaggleClient = KaggleApiClient(vaultManager)
-        githubOtaClient = GitHubOtaClient(vaultManager)
+        githubOtaClient = GitHubOtaClient(this, vaultManager)
         githubWorkerEditorClient = GitHubWorkerEditorClient()
         hfModelExplorerClient = HfModelExplorerClient()
         webhookNotifier = WebhookNotifier(vaultManager)
         vaultBackupManager = VaultBackupManager(this, database, vaultManager, settingsRepository)
         githubBackupSync = GitHubBackupSync(vaultManager, vaultBackupManager)
         telegramBackupClient = TelegramBackupClient(vaultManager)
-        localShellExecutor = LocalShellExecutor(this)
-        termuxBridge = TermuxBridge(this)
         rolePermissionGuard = RolePermissionGuard()
         supabaseAuthManager = SupabaseAuthManager(vaultManager, rolePermissionGuard)
         cloudSyncRepository = CloudSyncRepository(database, vaultManager, supabaseAuthManager, rolePermissionGuard)
@@ -216,36 +209,13 @@ class OmniAiApplication : Application() {
         deviceHealthGuard = DeviceHealthGuard(this)
         aiBuildDoctor = AiBuildDoctor(vaultManager, aiClient)
         localLanWebServer = LocalLanWebServer(database)
-        omniCliInterpreter = OmniCliInterpreter(
-            context = this,
-            db = database,
-            settingsRepo = settingsRepository,
-            contentDbExporter = contentDbExporter,
-            continuityEngine = continuityEngine,
-            gitHubGitEngine = gitHubGitEngine,
-            localShellExecutor = localShellExecutor,
-            termuxBridge = termuxBridge,
-            aiClient = aiClient,
-            kaggleClient = kaggleClient,
-            hfClient = hfModelExplorerClient,
-            vault = vaultManager,
-            vaultBackupManager = vaultBackupManager,
-            githubBackupSync = githubBackupSync,
-            youTubeApiClient = youTubeApiClient,
-            youTubeAnalyticsRepository = youTubeAnalyticsRepository,
-            supabaseAuthManager = supabaseAuthManager,
-            cloudSyncRepository = cloudSyncRepository,
-            deviceHealthGuard = deviceHealthGuard,
-            localLanWebServer = localLanWebServer,
-            aiBuildDoctor = aiBuildDoctor,
-            apiKeyPoolManager = apiKeyPoolManager
-        )
         videoMerger = Media3VideoMerger(this)
         videoCompressor = Media3VideoCompressor(this)
         audioStudioHelper = AudioStudioHelper(this)
         ttsHelper = OfflineTtsHelper(this)
 
         DynamicShortcutHelper.registerShortcuts(this)
+        UpdateCheckWorker.schedule(this, settingsRepository.current)
         if (settingsRepository.current.rollingLocalBackupEnabled) {
             BackupSyncWorker.scheduleNightlyLocalSnapshots(this, true)
         }

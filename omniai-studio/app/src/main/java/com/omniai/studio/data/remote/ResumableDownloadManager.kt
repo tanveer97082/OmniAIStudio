@@ -1,6 +1,5 @@
 package com.omniai.studio.data.remote
 
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -29,7 +28,6 @@ class ResumableDownloadManager {
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .followRedirects(true)
-        .addInterceptor(NetworkLogInterceptor)
         .build()
 
     suspend fun downloadResumable(

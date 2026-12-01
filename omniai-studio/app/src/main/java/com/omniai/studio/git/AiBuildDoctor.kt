@@ -3,7 +3,6 @@ package com.omniai.studio.git
 import com.omniai.studio.data.remote.AiStreamingClient
 import com.omniai.studio.data.remote.GitHubActionJobsResponse
 import com.omniai.studio.security.VaultManager
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -37,7 +36,6 @@ class AiBuildDoctor(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
-        .addInterceptor(NetworkLogInterceptor)
         .build()
 
     suspend fun diagnoseFailedRun(

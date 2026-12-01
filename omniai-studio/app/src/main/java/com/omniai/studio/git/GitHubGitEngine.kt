@@ -20,7 +20,6 @@ import com.omniai.studio.data.remote.GitHubTreeResponse
 import com.omniai.studio.data.remote.GitHubWorkflowRunsResponse
 import com.omniai.studio.projects.AiMultiFileSplitter
 import com.omniai.studio.security.VaultManager
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -73,7 +72,6 @@ class GitHubGitEngine(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
-        .addInterceptor(NetworkLogInterceptor)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()

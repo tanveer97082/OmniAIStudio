@@ -2,6 +2,7 @@ package com.omniai.studio.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
@@ -45,10 +47,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarOutline
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,7 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -93,15 +96,13 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ErrorOutline
 import com.omniai.studio.media.AdobeAppPickerDialog
 import com.omniai.studio.media.AdobeTargetApp
-import com.omniai.studio.media.StorageGalleryHelper
 import com.omniai.studio.security.AppIconVariant
 import com.omniai.studio.security.AutoLockTimeout
 import com.omniai.studio.ui.guides.PlatformGuideBottomSheet
 import com.omniai.studio.ui.guides.PlatformGuideId
 import com.omniai.studio.ui.guides.PlatformGuideTriggerButton
-import com.omniai.studio.ui.theme.CrimsonDanger
-import com.omniai.studio.ui.theme.EmeraldAccent
-import com.omniai.studio.ui.theme.ThemeAccent
+import com.omniai.studio.ui.theme.OmniAlertKind
+import com.omniai.studio.ui.theme.omniAlertColor
 import com.omniai.studio.viewmodel.OmniAiViewModel
 import kotlin.math.roundToInt
 
@@ -115,12 +116,11 @@ fun SettingsHubScreen(
     onOpenCloudAccount: () -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
     onOpenThemeStudio: () -> Unit = {},
-    onRunGuideCommandInTerminal: (String) -> Unit = {}
+    onOpenProfileManagement: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val settings by viewModel.appSettings.collectAsState()
-    val uiConfig by viewModel.uiConfig.collectAsState()
-    val isNetlogEnabled by viewModel.isNetlogEnabled.collectAsState()
     val vaultSnapshot by viewModel.vaultSnapshot.collectAsState()
     val cloudRole by viewModel.cloudRole.collectAsState()
     val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsState()
@@ -137,8 +137,13 @@ fun SettingsHubScreen(
     val tunnelWatchdogEnabled by viewModel.tunnelWatchdogEnabled.collectAsState()
     val adobeExpressStatus by viewModel.adobeExpressStatus.collectAsState()
     val adobeFireflyStatus by viewModel.adobeFireflyStatus.collectAsState()
+    val deviceHealth by viewModel.deviceHealth.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
+    var appearanceExpanded by remember { mutableStateOf(false) }
+    var aiAutomationExpanded by remember { mutableStateOf(false) }
+    var securityExpanded by remember { mutableStateOf(false) }
+    var cloudExpanded by remember { mutableStateOf(false) }
     var pendingIconVariant by remember { mutableStateOf<AppIconVariant?>(null) }
     var showCrashLogDialog by remember { mutableStateOf(false) }
     var backupPassword by remember { mutableStateOf("") }
@@ -165,6 +170,7 @@ fun SettingsHubScreen(
         viewModel.refreshStorageUsage()
         viewModel.refreshCrashLog()
         viewModel.refreshAdobeAppBindings()
+        viewModel.refreshDeviceHealth()
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -196,7 +202,7 @@ fun SettingsHubScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header with Back Navigation
@@ -232,189 +238,90 @@ fun SettingsHubScreen(
             )
         }
 
-        // v3.0 Pinned Quick Settings Strip
-        if (uiConfig.pinnedSettingIds.isNotEmpty() && normalizedQuery.isBlank()) {
+        // v5.5 Cloud DB & Roles (Supabase PostgreSQL Compressed Delta Sync + Google OAuth PKCE)
+        if (matchesSearch("cloud", "supabase", "postgres", "google", "oauth", "rbac", "roles", "sync", "team", "backup", "storage", "cache", "ota", "update", "media", "adobe", "express", "firefly")) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Filled.Star, contentDescription = null, tint = primaryColor)
-                            Text("Pinned Controls", style = MaterialTheme.typography.titleMedium, color = primaryColor)
-                        }
-                        uiConfig.pinnedSettingIds.forEach { pinId ->
-                            when (pinId) {
-                                "theme_studio" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("UI Theme & Layout Studio (${uiConfig.themePreset.label})", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    OutlinedButton(onClick = onOpenThemeStudio) { Text("Open") }
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "backup_center" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("4-Layer Encrypted Backup & Sync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    OutlinedButton(onClick = onOpenBackupCenter) { Text("Open") }
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "network_inspector" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Live API Network Inspector (netlog)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Switch(checked = isNetlogEnabled, onCheckedChange = { viewModel.toggleNetlogStreaming() })
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "haptics_toggle" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Haptic Feedback", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Switch(checked = uiConfig.hapticFeedbackEnabled, onCheckedChange = { viewModel.setHapticFeedbackEnabled(it) })
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "auto_read_tts" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Auto-Read AI Replies (TTS)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Switch(checked = settings.autoReadAiReplies, onCheckedChange = { viewModel.setAutoReadAiReplies(it) })
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "wifi_only_dl" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Wi-Fi Only Auto-Download", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Switch(checked = settings.wifiOnlyAutoDownload, onCheckedChange = { viewModel.setWifiOnlyAutoDownload(it) })
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "app_lock" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Biometric / PIN App Lock", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Switch(checked = vaultSnapshot.appLockEnabled, onCheckedChange = { viewModel.setAppLockEnabled(it) })
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                                "flag_secure" -> Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Privacy Screen Shield (FLAG_SECURE)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                    Switch(checked = vaultSnapshot.flagSecureEnabled, onCheckedChange = { viewModel.setFlagSecure(it) })
-                                    IconButton(onClick = { viewModel.togglePinnedSetting(pinId) }) {
-                                        Icon(Icons.Filled.Star, contentDescription = "Unpin", tint = primaryColor)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                SettingsAccordionHeader(
+                    title = "Cloud, Backup & Updates",
+                    status = if (cloudSyncStatus.isSyncing) "Syncing" else "Ready",
+                    expanded = cloudExpanded,
+                    onClick = { cloudExpanded = !cloudExpanded },
+                    statusColor = if (cloudSyncStatus.isSyncing) omniAlertColor(OmniAlertKind.INFO) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-
-        // v5.5 Cloud DB & Roles (Supabase PostgreSQL Compressed Delta Sync + Google OAuth PKCE)
         if (matchesSearch("cloud", "supabase", "postgres", "google", "oauth", "rbac", "roles", "sync", "team")) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.45f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnimatedVisibility(visible = cloudExpanded || normalizedQuery.isNotBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenCloudAccount)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Cloud DB & Roles (Supabase + Google RBAC)", style = MaterialTheme.typography.titleMedium)
+                            Surface(
+                                modifier = Modifier.size(7.dp),
+                                shape = CircleShape,
+                                color = if (cloudSyncStatus.isSyncing) omniAlertColor(OmniAlertKind.INFO) else MaterialTheme.colorScheme.onSurfaceVariant
+                            ) {}
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Supabase Cloud DB", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                 Text(
-                                    "Active Role: ${cloudRole.badgeText} · ${cloudSyncStatus.lastMessage}",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    cloudRole.badgeText,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (BuildConfig.DEBUG || cloudRole == CloudUserRole.OWNER) {
-                                PlatformGuideTriggerButton(
-                                    onClick = { activeGuideId = PlatformGuideId.SUPABASE_CLOUD }
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = onOpenCloudAccount,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Open Cloud DB, Delta Sync & Team Roles")
+                            Icon(Icons.Filled.ChevronRight, contentDescription = "Open Cloud settings")
                         }
                     }
                 }
             }
         }
 
-        // Quick access to the settings used most often.
-        if (matchesSearch("theme", "studio", "layout", "backup", "sync", "analytics", "netlog", "wallpaper", "nav")) {
+        if (matchesSearch("backup", "sync", "analytics", "updates", "ota", "storage", "cache")) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onOpenThemeStudio,
-                        modifier = Modifier.fillMaxWidth()
+                AnimatedVisibility(visible = cloudExpanded || normalizedQuery.isNotBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Icon(Icons.Filled.Palette, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("UI Theme Studio, Wallpaper & Bottom Nav Customizer")
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onOpenBackupCenter,
-                            modifier = Modifier.weight(1f)
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.CloudSync, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Backup")
-                        }
-                        OutlinedButton(
-                            onClick = onOpenAnalytics,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.BarChart, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Analytics")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = onOpenBackupCenter, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Filled.CloudSync, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Backup Center")
+                                }
+                                OutlinedButton(onClick = onOpenAnalytics, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Filled.BarChart, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Analytics")
+                                }
+                            }
+                            Text("Encrypted .omniai backup", style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = { pendingBackupMode = "EXPORT" },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Export") }
+                                OutlinedButton(
+                                    onClick = { pendingBackupMode = "IMPORT" },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Restore") }
+                            }
                         }
                     }
                 }
@@ -424,8 +331,19 @@ fun SettingsHubScreen(
         // =====================================================================
         // SECTION 1: APPEARANCE & APP ICON
         // =====================================================================
-        if (matchesSearch("appearance", "icon", "disguise", "calculator", "notes", "accent", "color", "font", "size", "theme")) {
+        if (matchesSearch("appearance", "icon", "disguise", "calculator", "notes", "accent", "color", "font", "size", "theme", "profile")) {
             item {
+                SettingsAccordionHeader(
+                    title = "Appearance & App Icon",
+                    status = "Ready",
+                    expanded = appearanceExpanded,
+                    onClick = { appearanceExpanded = !appearanceExpanded }
+                )
+            }
+        }
+        if (matchesSearch("appearance", "icon", "disguise", "calculator", "notes", "accent", "color", "font", "size", "theme", "profile")) {
+            item {
+                AnimatedVisibility(visible = appearanceExpanded || normalizedQuery.isNotBlank()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -478,7 +396,7 @@ fun SettingsHubScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Surface(
-                                                    color = Color(variant.previewAccentHex).copy(alpha = 0.16f),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant,
                                                     shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier.size(38.dp)
                                                 ) {
@@ -486,7 +404,7 @@ fun SettingsHubScreen(
                                                         Icon(
                                                             imageVector = iconVector,
                                                             contentDescription = variant.displayTitle,
-                                                            tint = Color(variant.previewAccentHex),
+                                                            tint = primaryColor,
                                                             modifier = Modifier.size(22.dp)
                                                         )
                                                     }
@@ -504,7 +422,7 @@ fun SettingsHubScreen(
                                             Text(
                                                 "Label: \"${variant.launcherLabel}\"",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = if (variant.isStealth) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -515,76 +433,51 @@ fun SettingsHubScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                    // Theme Accent Color Picker
-                    Text("Theme Accent Color", style = MaterialTheme.typography.titleMedium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(
+                        onClick = onOpenProfileManagement,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        ThemeAccent.entries.forEach { accent ->
-                            val selected = settings.themeAccent == accent
-                            Surface(
-                                color = if (selected) accent.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) accent.primary else MaterialTheme.colorScheme.outline
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { viewModel.setThemeAccent(accent) }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(accent.primary)
-                                    )
-                                    Text(
-                                        text = accent.label.substringBefore(" "),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
+                        Text("Personal Profile Management", modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.ChevronRight, contentDescription = null)
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                    // Chat Font Size Slider (12sp..20sp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    OutlinedButton(
+                        onClick = onOpenThemeStudio,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Chat Font Size", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "${settings.chatFontSizeSp.roundToInt()}sp",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = primaryColor
-                        )
+                        Text("Appearance & Minimal Theme", modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.ChevronRight, contentDescription = null)
                     }
-                    Slider(
-                        value = settings.chatFontSizeSp,
-                        onValueChange = { viewModel.setChatFontSize(it.roundToInt().toFloat()) },
-                        valueRange = 12f..20f,
-                        steps = 7
-                    )
+                }
                 }
             }
-        }
         }
 
         // =====================================================================
         // SECTION 2: AI ENGINE & GENERATION CONTROLS
         // =====================================================================
+        if (matchesSearch("ai", "engine", "temperature", "token", "context", "window", "tts", "voice", "hindi", "read", "automation", "download", "wifi", "kaggle", "telegram", "news", "rss", "feed", "niche", "type", "speed", "git", "github", "project", "webhook")) {
+            item {
+                SettingsAccordionHeader(
+                    title = "AI & Automation",
+                    status = when {
+                        !deviceHealth.isSafeForHeavyMediaJob -> "Guard"
+                        weeklyUsedGpuHours >= 24.0 -> "Quota"
+                        else -> "Ready"
+                    },
+                    expanded = aiAutomationExpanded,
+                    onClick = { aiAutomationExpanded = !aiAutomationExpanded },
+                    statusColor = if (!deviceHealth.isSafeForHeavyMediaJob || weeklyUsedGpuHours >= 24.0) {
+                        omniAlertColor(OmniAlertKind.WARNING)
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
         if (matchesSearch("ai", "engine", "temperature", "token", "context", "window", "tts", "voice", "hindi", "read")) {
         item {
+            AnimatedVisibility(visible = aiAutomationExpanded || normalizedQuery.isNotBlank()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -634,14 +527,6 @@ fun SettingsHubScreen(
                             Text("Auto-Read AI Replies (Offline TTS)", style = MaterialTheme.typography.bodyMedium)
                             Text("Auto-detects Hindi (Devanagari) & English", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { viewModel.togglePinnedSetting("auto_read_tts") }) {
-                            val pinned = "auto_read_tts" in uiConfig.pinnedSettingIds
-                            Icon(
-                                if (pinned) Icons.Filled.Star else Icons.Filled.StarOutline,
-                                contentDescription = "Pin Auto-Read TTS",
-                                tint = if (pinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         Switch(
                             checked = settings.autoReadAiReplies,
                             onCheckedChange = { viewModel.setAutoReadAiReplies(it) }
@@ -659,6 +544,7 @@ fun SettingsHubScreen(
                     )
                 }
             }
+            }
         }
         }
 
@@ -667,6 +553,7 @@ fun SettingsHubScreen(
         // =====================================================================
         if (matchesSearch("automation", "download", "wifi", "kaggle", "telegram", "mtproto", "2gb", "guide", "poll", "quota", "gpu", "watchdog", "webhook", "discord", "n8n", "slack")) {
         item {
+            AnimatedVisibility(visible = aiAutomationExpanded || normalizedQuery.isNotBlank()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -731,14 +618,6 @@ fun SettingsHubScreen(
                             Text("Wi-Fi Only Auto-Download", style = MaterialTheme.typography.bodyMedium)
                             Text("Pause Kaggle MP4 downloads when on mobile data", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { viewModel.togglePinnedSetting("wifi_only_dl") }) {
-                            val pinned = "wifi_only_dl" in uiConfig.pinnedSettingIds
-                            Icon(
-                                if (pinned) Icons.Filled.Star else Icons.Filled.StarOutline,
-                                contentDescription = "Pin Wi-Fi Only Download",
-                                tint = if (pinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         Switch(
                             checked = settings.wifiOnlyAutoDownload,
                             onCheckedChange = { viewModel.setWifiOnlyAutoDownload(it) }
@@ -789,24 +668,25 @@ fun SettingsHubScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     val remainingQuota = (30.0 - weeklyUsedGpuHours).coerceAtLeast(0.0)
                     val isLowQuota = remainingQuota < 2.0
+                    val isQuotaWarning = weeklyUsedGpuHours >= 24.0
                     Text("Kaggle 30-Hour Weekly GPU Quota Tracker", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = "Used: %.1f hrs / 30.0 hrs — Resets weekly".format(weeklyUsedGpuHours),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isLowQuota) CrimsonDanger else EmeraldAccent
+                        color = if (isLowQuota) omniAlertColor(OmniAlertKind.DANGER) else if (isQuotaWarning) omniAlertColor(OmniAlertKind.WARNING) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     LinearProgressIndicator(
                         progress = { (weeklyUsedGpuHours / 30.0).toFloat().coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (isLowQuota) CrimsonDanger else primaryColor
+                        color = if (isLowQuota) omniAlertColor(OmniAlertKind.DANGER) else primaryColor
                     )
                     if (isLowQuota) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Filled.Warning, contentDescription = null, tint = CrimsonDanger)
+                            Icon(Icons.Filled.Warning, contentDescription = null, tint = omniAlertColor(OmniAlertKind.DANGER))
                             Text(
                                 "Less than 2.0 hrs remaining in this week's Kaggle GPU quota.",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CrimsonDanger
+                                color = omniAlertColor(OmniAlertKind.DANGER)
                             )
                         }
                     }
@@ -841,6 +721,7 @@ fun SettingsHubScreen(
                     }
                 }
             }
+            }
         }
         }
 
@@ -849,6 +730,7 @@ fun SettingsHubScreen(
         // =====================================================================
         if (matchesSearch("news", "rss", "feed", "agent", "script", "brief", "workmanager")) {
         item {
+            AnimatedVisibility(visible = aiAutomationExpanded || normalizedQuery.isNotBlank()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -940,7 +822,7 @@ fun SettingsHubScreen(
                                     Text(feed.feedUrl, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 }
                                 IconButton(onClick = { viewModel.deleteRssFeed(feed) }) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Delete RSS Feed", tint = CrimsonDanger)
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete RSS Feed", tint = omniAlertColor(OmniAlertKind.DANGER))
                                 }
                             }
                         }
@@ -948,7 +830,7 @@ fun SettingsHubScreen(
 
                     if (newsDigests.isNotEmpty()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                        Text("Pending AI Briefs for Approval (${newsDigests.size})", style = MaterialTheme.typography.labelMedium, color = EmeraldAccent)
+                        Text("Pending AI Briefs for Approval (${newsDigests.size})", style = MaterialTheme.typography.labelMedium, color = omniAlertColor(OmniAlertKind.INFO))
                         newsDigests.take(3).forEach { digest ->
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -979,6 +861,7 @@ fun SettingsHubScreen(
                     }
                 }
             }
+            }
         }
         }
 
@@ -987,6 +870,7 @@ fun SettingsHubScreen(
         // =====================================================================
         if (matchesSearch("niche", "auto", "type", "speed", "continuity", "loop", "summarize", "series", "next")) {
         item {
+            AnimatedVisibility(visible = aiAutomationExpanded || normalizedQuery.isNotBlank()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1070,6 +954,7 @@ fun SettingsHubScreen(
                     }
                 }
             }
+            }
         }
         }
 
@@ -1078,6 +963,7 @@ fun SettingsHubScreen(
         // =====================================================================
         if (matchesSearch("project", "git", "github", "branch", "owner", "username", "actions", "commit", "auto-push", "ci", "cd", "pms")) {
         item {
+            AnimatedVisibility(visible = aiAutomationExpanded || normalizedQuery.isNotBlank()) {
             var defaultOwnerDraft by remember(settings.defaultGithubOwner) { mutableStateOf(settings.defaultGithubOwner) }
             var defaultBranchDraft by remember(settings.defaultGithubBranch) { mutableStateOf(settings.defaultGithubBranch) }
             Card(
@@ -1148,14 +1034,31 @@ fun SettingsHubScreen(
                     }
                 }
             }
+            }
         }
         }
 
         // =====================================================================
         // SECTION 4: SECURITY & PRIVACY CONTROLS
         // =====================================================================
-        if (matchesSearch("security", "privacy", "biometric", "pin", "lock", "decoy", "duress", "flag_secure", "wipe", "panic", "backup", "audit")) {
+        if (matchesSearch("security", "privacy", "biometric", "pin", "lock", "decoy", "duress", "flag_secure", "wipe", "panic", "audit")) {
+            item {
+                SettingsAccordionHeader(
+                    title = "Security & Privacy",
+                    status = if (vaultSnapshot.appLockEnabled || vaultSnapshot.flagSecureEnabled) "Protected" else "Review",
+                    expanded = securityExpanded,
+                    onClick = { securityExpanded = !securityExpanded },
+                    statusColor = if (vaultSnapshot.appLockEnabled || vaultSnapshot.flagSecureEnabled) {
+                        omniAlertColor(OmniAlertKind.SUCCESS)
+                    } else {
+                        omniAlertColor(OmniAlertKind.WARNING)
+                    }
+                )
+            }
+        }
+        if (matchesSearch("security", "privacy", "biometric", "pin", "lock", "decoy", "duress", "flag_secure", "wipe", "panic", "audit")) {
         item {
+            AnimatedVisibility(visible = securityExpanded || normalizedQuery.isNotBlank()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1169,14 +1072,6 @@ fun SettingsHubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Biometric / PIN App Lock", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { viewModel.togglePinnedSetting("app_lock") }) {
-                            val pinned = "app_lock" in uiConfig.pinnedSettingIds
-                            Icon(
-                                if (pinned) Icons.Filled.Star else Icons.Filled.StarOutline,
-                                contentDescription = "Pin App Lock",
-                                tint = if (pinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         Switch(
                             checked = vaultSnapshot.appLockEnabled,
                             onCheckedChange = { viewModel.setAppLockEnabled(it) }
@@ -1200,14 +1095,6 @@ fun SettingsHubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Privacy Screen Shield (FLAG_SECURE)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { viewModel.togglePinnedSetting("flag_secure") }) {
-                            val pinned = "flag_secure" in uiConfig.pinnedSettingIds
-                            Icon(
-                                if (pinned) Icons.Filled.Star else Icons.Filled.StarOutline,
-                                contentDescription = "Pin FLAG_SECURE",
-                                tint = if (pinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         Switch(
                             checked = vaultSnapshot.flagSecureEnabled,
                             onCheckedChange = { viewModel.setFlagSecure(it) }
@@ -1224,7 +1111,7 @@ fun SettingsHubScreen(
                     Text(
                         text = "Master PIN: ${if (hasMasterPin) "Configured" else "Not set"}  ·  Decoy PIN: ${if (hasDecoyPin) "Configured" else "Not set"}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (hasDecoyPin) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (hasDecoyPin) omniAlertColor(OmniAlertKind.SUCCESS) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
@@ -1263,7 +1150,7 @@ fun SettingsHubScreen(
                         ) { Text("Save") }
                     }
                     if (pinStatusError != null) {
-                        Text(pinStatusError.orEmpty(), style = MaterialTheme.typography.labelMedium, color = CrimsonDanger)
+                        Text(pinStatusError.orEmpty(), style = MaterialTheme.typography.labelMedium, color = omniAlertColor(OmniAlertKind.DANGER))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
@@ -1312,7 +1199,7 @@ fun SettingsHubScreen(
                                 Text(
                                     "Audit Entries (${failedPinAuditLog.size})",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (failedPinAuditLog.isNotEmpty()) CrimsonDanger else EmeraldAccent
+                                    color = if (failedPinAuditLog.isNotEmpty()) omniAlertColor(OmniAlertKind.DANGER) else omniAlertColor(OmniAlertKind.SUCCESS)
                                 )
                                 if (failedPinAuditLog.isNotEmpty()) {
                                     TextButton(onClick = { viewModel.clearFailedPinAuditLog() }) {
@@ -1332,7 +1219,7 @@ fun SettingsHubScreen(
                                         text = entry,
                                         fontFamily = FontFamily.Monospace,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = CrimsonDanger
+                                        color = omniAlertColor(OmniAlertKind.DANGER)
                                     )
                                 }
                             }
@@ -1340,29 +1227,9 @@ fun SettingsHubScreen(
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Text("AES-256 Encrypted .omniai Backup (SAF)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { pendingBackupMode = "EXPORT" },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.FileUpload, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Export")
-                        }
-                        OutlinedButton(
-                            onClick = { pendingBackupMode = "IMPORT" },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.FileDownload, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Restore")
-                        }
-                    }
-
                     Button(
                         onClick = { panicStep = 1 },
-                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonDanger),
+                        colors = ButtonDefaults.buttonColors(containerColor = omniAlertColor(OmniAlertKind.DANGER)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Filled.DeleteForever, contentDescription = null)
@@ -1372,18 +1239,22 @@ fun SettingsHubScreen(
                 }
             }
         }
+            }
         }
 
         // =====================================================================
         // SECTION 5: STORAGE, OTA UPDATES & CRASH DIAGNOSTICS
         // =====================================================================
-        if (matchesSearch("storage", "cache", "ota", "update", "github", "crash", "diagnostics", "log", "version")) {
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (matchesSearch("storage", "cache", "ota", "update", "github", "crash", "diagnostics", "log", "version") &&
+            (cloudExpanded || normalizedQuery.isNotBlank())
+        ) {
+            item {
+                AnimatedVisibility(visible = cloudExpanded || normalizedQuery.isNotBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("5. Storage, OTA Updates & Crash Diagnostics", style = MaterialTheme.typography.titleMedium, color = primaryColor)
 
                     Text(
@@ -1404,39 +1275,77 @@ fun SettingsHubScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     Text(
-                        otaState.message ?: "Current Build: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "Current build: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (otaState.isDownloading) {
-                        LinearProgressIndicator(
-                            progress = { (otaState.downloadProgress / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
+                    OutlinedTextField(
+                        value = settings.otaGithubRepo,
+                        onValueChange = viewModel::setOtaGithubRepository,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("OTA GitHub Repo") },
+                        placeholder = { Text("owner/repository") },
+                        singleLine = true
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Background Update Notifications")
+                        Switch(
+                            checked = settings.otaAutoCheckEnabled,
+                            onCheckedChange = viewModel::setOtaAutoCheckEnabled
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (settings.otaAutoCheckEnabled) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(6, 12, 24).forEach { hours ->
+                                FilterChip(
+                                    selected = settings.otaCheckIntervalHours == hours,
+                                    onClick = { viewModel.setOtaCheckIntervalHours(hours) },
+                                    label = { Text("${hours}h") }
+                                )
+                            }
+                        }
+                    }
+                    val otaStatusColor = when {
+                        otaState.isChecking -> omniAlertColor(OmniAlertKind.INFO)
+                        otaState.updateAvailable -> omniAlertColor(OmniAlertKind.INFO)
+                        otaState.message?.contains("failed", ignoreCase = true) == true ->
+                            omniAlertColor(OmniAlertKind.DANGER)
+                        otaState.message?.contains("up to date", ignoreCase = true) == true ->
+                            omniAlertColor(OmniAlertKind.SUCCESS)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            when {
+                                otaState.isChecking -> "Checking..."
+                                otaState.updateAvailable -> "v${otaState.latestRelease?.tagName} available"
+                                otaState.message?.contains("up to date", ignoreCase = true) == true -> "Up to date"
+                                else -> otaState.message ?: "Updates have not been checked."
+                            },
+                            modifier = Modifier.weight(1f),
+                            color = otaStatusColor,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                         OutlinedButton(
-                            onClick = { viewModel.checkGitHubOtaUpdate() },
-                            enabled = !otaState.isChecking && !otaState.isDownloading,
-                            modifier = Modifier.weight(1f)
+                            onClick = { viewModel.checkGitHubOtaUpdate(manual = true) },
+                            enabled = !otaState.isChecking && !otaState.isDownloading
                         ) {
                             Icon(Icons.Filled.SystemUpdate, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check GitHub OTA")
+                            Text("Check for Update Now")
                         }
-                        if (otaState.latestRelease != null) {
-                            Button(
-                                onClick = {
-                                    viewModel.downloadLatestOtaApk { apkFile ->
-                                        val intent = StorageGalleryHelper.createInstallApkIntent(activity, apkFile)
-                                        activity.startActivity(intent)
-                                    }
-                                },
-                                enabled = !otaState.isDownloading,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Install ${otaState.latestRelease?.tagName}")
-                            }
+                    }
+                    if (otaState.updateAvailable) {
+                        TextButton(onClick = onOpenUpdateDialog) {
+                            Text("Review update")
                         }
                     }
 
@@ -1461,22 +1370,25 @@ fun SettingsHubScreen(
                         ) {
                             Text("Clear Log")
                         }
+                            }
+                        }
                     }
                 }
-            }
-        }
         }
 
         // =====================================================================
         // MEDIA & EXTERNAL APPS: ADOBE EXPRESS & FIREFLY APP BINDING (v5.4)
         // =====================================================================
-        if (matchesSearch("media", "external", "apps", "adobe", "express", "firefly", "thumbnail", "bind", "package")) {
+        if (matchesSearch("media", "external", "apps", "adobe", "express", "firefly", "thumbnail", "bind", "package") &&
+            (cloudExpanded || normalizedQuery.isNotBlank())
+        ) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AnimatedVisibility(visible = cloudExpanded || normalizedQuery.isNotBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1518,7 +1430,7 @@ fun SettingsHubScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Adobe Express", style = MaterialTheme.typography.titleSmall)
-                                    val expressAccent = if (adobeExpressStatus.isInstalled) EmeraldAccent else CrimsonDanger
+                                    val expressAccent = if (adobeExpressStatus.isInstalled) omniAlertColor(OmniAlertKind.SUCCESS) else omniAlertColor(OmniAlertKind.DANGER)
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1568,7 +1480,7 @@ fun SettingsHubScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Adobe Firefly", style = MaterialTheme.typography.titleSmall)
-                                    val fireflyAccent = if (adobeFireflyStatus.isInstalled) EmeraldAccent else CrimsonDanger
+                                    val fireflyAccent = if (adobeFireflyStatus.isInstalled) omniAlertColor(OmniAlertKind.SUCCESS) else omniAlertColor(OmniAlertKind.DANGER)
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1597,6 +1509,7 @@ fun SettingsHubScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text("Change Bound App")
+                                    }
                                 }
                             }
                         }
@@ -1730,7 +1643,7 @@ fun SettingsHubScreen(
             confirmButton = {
                 Button(
                     onClick = { panicStep = 2 },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonDanger)
+                    colors = ButtonDefaults.buttonColors(containerColor = omniAlertColor(OmniAlertKind.DANGER))
                 ) { Text("Proceed") }
             },
             dismissButton = {
@@ -1751,7 +1664,7 @@ fun SettingsHubScreen(
                         panicStep = 0
                         viewModel.executePanicWipe()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonDanger)
+                    colors = ButtonDefaults.buttonColors(containerColor = omniAlertColor(OmniAlertKind.DANGER))
                 ) { Text("SHRED NOW") }
             },
             dismissButton = {
@@ -1766,11 +1679,7 @@ fun SettingsHubScreen(
         PlatformGuideBottomSheet(
             guideId = guideId,
             onDismiss = { activeGuideId = null },
-            onToast = { viewModel.postToast(it) },
-            onRunInTerminal = { command ->
-                activeGuideId = null
-                onRunGuideCommandInTerminal(command)
-            }
+            onToast = { viewModel.postToast(it) }
         )
     }
 
@@ -1793,5 +1702,60 @@ fun SettingsHubScreen(
             },
             onDismiss = { adobePickerTarget = null }
         )
+    }
+}
+
+@Composable
+private fun SettingsAccordionHeader(
+    title: String,
+    status: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    statusColor: Color? = null,
+    icon: ImageVector = Icons.Filled.Settings
+) {
+    val tint = statusColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = tint.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, tint.copy(alpha = 0.36f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        modifier = Modifier.size(6.dp),
+                        shape = CircleShape,
+                        color = tint
+                    ) {}
+                    Text(status, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+                }
+            }
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title"
+            )
+        }
     }
 }

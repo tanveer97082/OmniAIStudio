@@ -1644,21 +1644,18 @@ private fun ChatMessageCard(
     val colorScheme = MaterialTheme.colorScheme
     val containerColor = when (uiConfig.chatBubbleStyle) {
         ChatBubbleStyle.MINIMAL_FLAT -> if (isUser) accentColor.omniAccentContainer() else Color.Transparent
-        ChatBubbleStyle.TERMINAL_MONO -> if (isUser) colorScheme.surfaceVariant else colorScheme.surface
         else -> if (isUser) accentColor.omniAccentContainer() else colorScheme.surface
     }
     val bubbleShape = when (uiConfig.chatBubbleStyle) {
         ChatBubbleStyle.ROUNDED -> RoundedCornerShape(16.dp)
         ChatBubbleStyle.SHARP_CYBER -> RoundedCornerShape(2.dp)
         ChatBubbleStyle.MINIMAL_FLAT -> RoundedCornerShape(10.dp)
-        ChatBubbleStyle.TERMINAL_MONO -> RoundedCornerShape(6.dp)
     }
     val bubbleBorder = when (uiConfig.chatBubbleStyle) {
         ChatBubbleStyle.MINIMAL_FLAT -> BorderStroke(0.dp, Color.Transparent)
         ChatBubbleStyle.SHARP_CYBER -> BorderStroke(1.5.dp, if (isUser) accentColor else colorScheme.outline)
         else -> BorderStroke(1.dp, if (isUser) accentColor.omniAccentBorder() else colorScheme.outline)
     }
-    val bubbleFontFamily = if (uiConfig.chatBubbleStyle == ChatBubbleStyle.TERMINAL_MONO) FontFamily.Monospace else null
     val segments = remember(message.content) { parseMarkdownCodeSegments(message.content) }
 
     Card(
@@ -1682,12 +1679,7 @@ private fun ChatMessageCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = if (uiConfig.chatBubbleStyle == ChatBubbleStyle.TERMINAL_MONO) {
-                            if (isUser) "$ user" else "> omniai"
-                        } else {
-                            if (isUser) "You" else "OmniAI"
-                        },
-                        fontFamily = bubbleFontFamily,
+                        text = if (isUser) "You" else "OmniAI",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isUser) accentColor else colorScheme.onSurfaceVariant

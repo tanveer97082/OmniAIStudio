@@ -222,8 +222,12 @@ data class GitHubLatestRelease(
     @SerialName("tag_name") val tagName: String,
     val name: String = "",
     val body: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
     val assets: List<GitHubReleaseAsset> = emptyList()
-)
+) {
+    val apkAsset: GitHubReleaseAsset?
+        get() = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+}
 
 @Serializable
 data class VaultSnapshot(

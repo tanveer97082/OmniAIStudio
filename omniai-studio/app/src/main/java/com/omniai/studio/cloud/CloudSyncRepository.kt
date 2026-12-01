@@ -13,7 +13,6 @@ import com.omniai.studio.data.local.SocialPostEntity
 import com.omniai.studio.data.local.UserMemoryFactEntity
 import com.omniai.studio.data.local.VideoScriptEntity
 import com.omniai.studio.security.VaultManager
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -281,7 +280,6 @@ class CloudSyncRepository(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(NetworkLogInterceptor)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

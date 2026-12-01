@@ -5,6 +5,7 @@
     <files-path name="exports" path="exports/" />
     <files-path name="thumbnails" path="thumbnails/" />
     <cache-path name="ota_apks" path="ota/" />
+    <cache-path name="apk_updates" path="updates/" />
     <cache-path name="temp_cache" path="tmp/" />
     <external-files-path name="external_movies" path="Movies/" />
     <external-files-path name="external_pictures" path="Pictures/" />

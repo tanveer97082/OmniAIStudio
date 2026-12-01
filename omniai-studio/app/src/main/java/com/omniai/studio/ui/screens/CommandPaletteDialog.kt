@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.omniai.studio.settings.StudioTabId
@@ -60,8 +58,7 @@ private data class PaletteActionItem(
 
 /**
  * Universal Command Palette (Spotlight / Ctrl+K modal) searching Settings items,
- * Saved Chat Threads, Saved Terminal Snippets, and Quick Actions.
- * Prefixing with `>` executes the command directly in the Hybrid Terminal.
+ * Saved Chat Threads, Scripts, Projects, and Quick Actions.
  */
 @Composable
 fun CommandPaletteDialog(
@@ -72,15 +69,11 @@ fun CommandPaletteDialog(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val threads by viewModel.chatThreads.collectAsState()
-    val snippets by viewModel.terminalSnippets.collectAsState()
     val videoScripts by viewModel.videoScriptsWithRelations.collectAsState()
     val projects by viewModel.projects.collectAsState()
     var query by remember { mutableStateOf("") }
 
     val trimmed = query.trim()
-    val isDirectTerminalExec = trimmed.startsWith(">")
-    val directCommand = trimmed.removePrefix(">").trim()
-
     val quickActions = remember(onNavigateTab, onOpenOverlay, onDismiss) {
         listOf(
             PaletteActionItem(
@@ -132,27 +125,6 @@ fun CommandPaletteDialog(
                 onExecute = { onOpenOverlay("THEME_STUDIO"); onDismiss() }
             ),
             PaletteActionItem(
-                id = "act_terminal",
-                category = "Quick Action",
-                title = "Open Hybrid Terminal & OmniCLI",
-                subtitle = "Run local shell commands, OmniCLI tools, or Termux Bridge",
-                icon = Icons.Filled.Terminal,
-                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.TERMINAL); onDismiss() }
-            ),
-            PaletteActionItem(
-                id = "act_netlog",
-                category = "Settings",
-                title = "Toggle Live API Network Inspector (netlog)",
-                subtitle = "Stream masked OkHttp3 requests inside Hybrid Terminal",
-                icon = Icons.Filled.Terminal,
-                onExecute = {
-                    viewModel.toggleNetlogStreaming()
-                    onOpenOverlay("NONE")
-                    onNavigateTab(StudioTabId.TERMINAL)
-                    onDismiss()
-                }
-            ),
-            PaletteActionItem(
                 id = "act_analytics",
                 category = "Quick Action",
                 title = "Open Analytics & GPU Telemetry",
@@ -188,24 +160,6 @@ fun CommandPaletteDialog(
     }
 
     val allItems = buildList {
-        if (isDirectTerminalExec && directCommand.isNotBlank()) {
-            add(
-                PaletteActionItem(
-                    id = "exec_direct",
-                    category = "Run in Terminal",
-                    title = "Execute: $directCommand",
-                    subtitle = "Dispatches directly to Hybrid Terminal & switches view",
-                    icon = Icons.Filled.Terminal,
-                    onExecute = {
-                        onOpenOverlay("NONE")
-                        onNavigateTab(StudioTabId.TERMINAL)
-                        viewModel.executeTerminalCommand(directCommand)
-                        onDismiss()
-                    }
-                )
-            )
-        }
-
         addAll(quickActions)
 
         projects.take(10).forEach { proj ->
@@ -220,24 +174,6 @@ fun CommandPaletteDialog(
                         viewModel.selectProject(proj.id)
                         onOpenOverlay("NONE")
                         onNavigateTab(StudioTabId.PROJECTS)
-                        onDismiss()
-                    }
-                )
-            )
-        }
-
-        snippets.forEach { snippet ->
-            add(
-                PaletteActionItem(
-                    id = "snip_${snippet.id}",
-                    category = "Terminal Snippet",
-                    title = snippet.name,
-                    subtitle = snippet.command,
-                    icon = Icons.Filled.Terminal,
-                    onExecute = {
-                        onOpenOverlay("NONE")
-                        onNavigateTab(StudioTabId.TERMINAL)
-                        viewModel.executeTerminalCommand(snippet.command, forceTermux = snippet.useTermuxBridge)
                         onDismiss()
                     }
                 )
@@ -280,12 +216,8 @@ fun CommandPaletteDialog(
         }
     }
 
-    val filtered = if (trimmed.isBlank() || isDirectTerminalExec) {
-        if (isDirectTerminalExec) {
-            allItems.filter { it.id == "exec_direct" || it.category == "Terminal Snippet" }
-        } else {
-            allItems.take(14)
-        }
+    val filtered = if (trimmed.isBlank()) {
+        allItems.take(14)
     } else {
         allItems.filter {
             it.title.contains(trimmed, ignoreCase = true) ||
@@ -358,7 +290,6 @@ fun CommandPaletteDialog(
                                     Text(
                                         text = item.subtitle,
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontFamily = if (item.category.contains("Terminal")) FontFamily.Monospace else FontFamily.Default,
                                         color = colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )

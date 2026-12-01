@@ -75,8 +75,7 @@ import java.util.Locale
 @Composable
 fun BackupSyncCenterScreen(
     viewModel: OmniAiViewModel,
-    onBack: () -> Unit,
-    onRunGuideCommandInTerminal: (String) -> Unit = {}
+    onBack: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     val settings by viewModel.appSettings.collectAsState()
@@ -534,11 +533,7 @@ fun BackupSyncCenterScreen(
         PlatformGuideBottomSheet(
             guideId = guideId,
             onDismiss = { activeGuideId = null },
-            onToast = { viewModel.postToast(it) },
-            onRunInTerminal = { command ->
-                activeGuideId = null
-                onRunGuideCommandInTerminal(command)
-            }
+            onToast = { viewModel.postToast(it) }
         )
     }
 }

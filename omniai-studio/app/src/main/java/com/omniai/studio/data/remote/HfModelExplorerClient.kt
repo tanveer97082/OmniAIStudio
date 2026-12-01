@@ -1,6 +1,5 @@
 package com.omniai.studio.data.remote
 
-import com.omniai.studio.terminal.NetworkLogInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -34,7 +33,6 @@ data class HfModelSummary(
 class HfModelExplorerClient {
 
     private val client = OkHttpClient.Builder()
-        .addInterceptor(NetworkLogInterceptor)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

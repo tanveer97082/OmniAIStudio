@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -40,11 +39,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Edit
@@ -54,21 +52,16 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MovieCreation
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.filled.Workspaces
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -110,10 +103,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.omniai.studio.cloud.CloudUserRole
-import com.omniai.studio.data.local.AiPurposeMode
 import com.omniai.studio.data.local.NicheEntity
+import com.omniai.studio.profile.UserProfile
 import com.omniai.studio.settings.StudioTabId
 import com.omniai.studio.ui.screens.RoleGuardBanner
+import com.omniai.studio.ui.screens.ProfileAvatar
+import com.omniai.studio.ui.theme.OmniAlertKind
+import com.omniai.studio.ui.theme.omniAlertColor
 import com.omniai.studio.ui.theme.AmberWarning
 import com.omniai.studio.ui.theme.CrimsonDanger
 import com.omniai.studio.ui.theme.EmeraldAccent
@@ -135,10 +131,8 @@ fun iconForStudioTab(tab: StudioTabId): ImageVector = when (tab) {
     StudioTabId.DIRECTOR -> Icons.Filled.MovieCreation
     StudioTabId.PROJECTS -> Icons.Filled.FolderSpecial
     StudioTabId.MERGER -> Icons.Filled.VideoLibrary
-    StudioTabId.TERMINAL -> Icons.Filled.Terminal
     StudioTabId.GALLERY -> Icons.Filled.Download
     StudioTabId.CONTENT_HUB -> Icons.Filled.Storage
-    StudioTabId.RESEARCH -> Icons.Filled.Search
     StudioTabId.VAULT -> Icons.Filled.Security
 }
 
@@ -148,7 +142,7 @@ fun iconForStudioTab(tab: StudioTabId): ImageVector = when (tab) {
  * - Unified slim 56dp TopAppBar: Left = Hamburger + Compact Active Niche Pill (opens Niche Switcher BottomSheet);
  *   Right = ONLY 2 items (Command Palette Search + Live Status Pill when any background job is active).
  * - Organized ModalNavigationDrawer grouping Secondary Power Tools into:
- *   Create & Media, Developer & Agents, System & Vault.
+ *   Create & Media, Automation & Tools, System & Vault.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,7 +157,6 @@ fun AppNavigationShell(
     onSelectTab: (StudioTabId) -> Unit,
     onOpenOverlay: (String) -> Unit,
     onOpenCommandPalette: () -> Unit,
-    onCreateWorkspaceClick: () -> Unit,
     floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
@@ -173,19 +166,17 @@ fun AppNavigationShell(
 
     val niches by viewModel.niches.collectAsState()
     val appSettings by viewModel.appSettings.collectAsState()
+    val userProfile by viewModel.userProfile.collectAsState()
+    val cloudSession by viewModel.cloudSessionState.collectAsState()
     val activeNiche by viewModel.activeNiche.collectAsState()
     val filterAllNiches by viewModel.filterAllNiches.collectAsState()
     val isAutoFillingNiche by viewModel.isAutoFillingNiche.collectAsState()
     val characterProfiles by viewModel.characterProfiles.collectAsState()
     val hashtagPacks by viewModel.hashtagPacks.collectAsState()
     val youTubeProfiles by viewModel.youTubeProfiles.collectAsState()
-    val workspaces by viewModel.workspaces.collectAsState()
-    val activeWorkspaceId by viewModel.activeWorkspaceId.collectAsState()
 
     val renderJobs by viewModel.renderJobs.collectAsState()
     val actionsState by viewModel.actionsMonitorState.collectAsState()
-    val isTerminalRunning by viewModel.isTerminalRunning.collectAsState()
-    val isNetlogEnabled by viewModel.isNetlogEnabled.collectAsState()
     val downloads by viewModel.downloads.collectAsState()
     val videoScripts by viewModel.videoScriptsWithRelations.collectAsState()
     val rssFeeds by viewModel.rssFeeds.collectAsState()
@@ -215,22 +206,19 @@ fun AppNavigationShell(
     var showLanStudioSheet by remember { mutableStateOf(false) }
     var showNicheEditorDialog by remember { mutableStateOf(false) }
     var editingNiche by remember { mutableStateOf<NicheEntity?>(null) }
-    var showWorkspaceManager by remember { mutableStateOf(false) }
-    var showPurposeModeMenu by remember { mutableStateOf(false) }
 
     val activeRenderJobs = remember(renderJobs) {
         renderJobs.filter { it.status in setOf("QUEUED", "PUSHED", "RENDERING", "DOWNLOADING") }
     }
     val isActionsActive = actionsState.isWatching || actionsState.status in setOf("QUEUED", "IN_PROGRESS")
     val onlineLanCount = remember(localServers) { localServers.size }
-    val hasLiveActivity = activeRenderJobs.isNotEmpty() || isActionsActive || isTerminalRunning || onlineLanCount > 0 || lanWebServerState.isRunning || isNetlogEnabled
+    val hasLiveActivity = activeRenderJobs.isNotEmpty() || isActionsActive || onlineLanCount > 0 || lanWebServerState.isRunning
 
-    val liveSummaryLabel = remember(activeRenderJobs.size, isActionsActive, isTerminalRunning, onlineLanCount, lanWebServerState.isRunning) {
+    val liveSummaryLabel = remember(activeRenderJobs.size, isActionsActive, onlineLanCount, lanWebServerState.isRunning) {
         when {
             activeRenderJobs.isNotEmpty() -> "GPU ${activeRenderJobs.size}"
             isActionsActive -> "CI Live"
             lanWebServerState.isRunning -> "LAN ON"
-            isTerminalRunning -> "Shell"
             onlineLanCount > 0 -> "LAN $onlineLanCount"
             else -> "Live"
         }
@@ -260,7 +248,7 @@ fun AppNavigationShell(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 12.dp)
                 ) {
-                    // Drawer Brand & Workspace Header
+                    // Drawer brand and personal profile header
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -290,125 +278,17 @@ fun AppNavigationShell(
                             OmniAccentBadge(text = "AMOLED", accent = colorScheme.primary)
                         }
 
-                        // Compact Workspace Profile Switcher
-                        if (workspaces.isNotEmpty()) {
-                            Surface(
-                                color = colorScheme.surfaceVariant,
-                                border = BorderStroke(OmniDesignTokens.BorderWidth, colorScheme.outline),
-                                shape = RoundedCornerShape(OmniDesignTokens.ChipRadius),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Workspaces,
-                                                contentDescription = null,
-                                                tint = colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = "Workspace Profile",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { closeDrawerAnd(onCreateWorkspaceClick) },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Add,
-                                                contentDescription = "New Workspace Profile",
-                                                tint = colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { showWorkspaceManager = true },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Edit,
-                                                contentDescription = "Manage Workspace Profiles",
-                                                tint = colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        workspaces.forEach { ws ->
-                                            val isWsSelected = ws.id == activeWorkspaceId
-                                            Surface(
-                                                onClick = { viewModel.switchWorkspace(ws.id) },
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = if (isWsSelected) colorScheme.primary.omniAccentContainer() else Color.Transparent,
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (isWsSelected) colorScheme.primary.omniAccentBorder() else colorScheme.outline
-                                                ),
-                                                modifier = Modifier.width(104.dp)
-                                            ) {
-                                                Text(
-                                                    text = ws.name,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isWsSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "Global AI Purpose",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colorScheme.onSurfaceVariant
-                                        )
-                                        Box {
-                                            OutlinedButton(onClick = { showPurposeModeMenu = true }) {
-                                                Text(appSettings.aiPurposeMode.label)
-                                                Icon(Icons.Filled.ExpandMore, contentDescription = null)
-                                            }
-                                            DropdownMenu(
-                                                expanded = showPurposeModeMenu,
-                                                onDismissRequest = { showPurposeModeMenu = false }
-                                            ) {
-                                                AiPurposeMode.entries.forEach { mode ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(mode.label) },
-                                                        onClick = {
-                                                            viewModel.setAiPurposeMode(mode)
-                                                            showPurposeModeMenu = false
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        DrawerProfileCard(
+                            displayName = userProfile.displayName
+                                .ifBlank { cloudSession.displayName.ifBlank { appSettings.profileDisplayName } }
+                                .ifBlank { "My Profile" },
+                            subtitle = userProfile.shortBio.ifBlank {
+                                cloudSession.email.ifBlank { "Manage your personal profile" }
+                            },
+                            profile = userProfile,
+                            role = cloudRole,
+                            onClick = { closeDrawerAnd { onOpenOverlay("PROFILE_MANAGEMENT") } }
+                        )
                     }
 
                     HorizontalDivider(
@@ -432,12 +312,6 @@ fun AppNavigationShell(
                         onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.CONTENT_HUB) } }
                     )
                     DrawerToolItem(
-                        label = "Research Lab (PDF, notebooks, data)",
-                        icon = Icons.Filled.Search,
-                        selected = activeOverlay == "NONE" && selectedTab == StudioTabId.RESEARCH,
-                        onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.RESEARCH) } }
-                    )
-                    DrawerToolItem(
                         label = "Offline Gallery & Downloads",
                         icon = Icons.Filled.Download,
                         badgeText = downloads.size.takeIf { it > 0 }?.toString(),
@@ -450,15 +324,8 @@ fun AppNavigationShell(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
 
-                    // GROUP 2: Developer & Agents
-                    DrawerGroupHeader("Developer & Agents")
-                    DrawerToolItem(
-                        label = "Hybrid Terminal & Termux Bridge",
-                        icon = Icons.Filled.Terminal,
-                        badgeText = if (isTerminalRunning) "RUN" else null,
-                        selected = activeOverlay == "NONE" && selectedTab == StudioTabId.TERMINAL,
-                        onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.TERMINAL) } }
-                    )
+                    // GROUP 2: Automation & Tools
+                    DrawerGroupHeader("Automation & Tools")
                     DrawerToolItem(
                         label = "Local Wi-Fi Web Studio",
                         icon = Icons.Filled.Wifi,
@@ -509,24 +376,6 @@ fun AppNavigationShell(
                         icon = Icons.Filled.Security,
                         selected = activeOverlay == "NONE" && selectedTab == StudioTabId.VAULT,
                         onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.VAULT) } }
-                    )
-                    DrawerToolItem(
-                        label = "4-Layer Backup & Sync",
-                        icon = Icons.Filled.CloudSync,
-                        selected = activeOverlay == "BACKUP_CENTER",
-                        onClick = { closeDrawerAnd { onOpenOverlay("BACKUP_CENTER") } }
-                    )
-                    DrawerToolItem(
-                        label = "Analytics & GPU Quota",
-                        icon = Icons.Filled.BarChart,
-                        selected = activeOverlay == "ANALYTICS",
-                        onClick = { closeDrawerAnd { onOpenOverlay("ANALYTICS") } }
-                    )
-                    DrawerToolItem(
-                        label = "UI Theme & Layout Studio",
-                        icon = Icons.Filled.Palette,
-                        selected = activeOverlay == "THEME_STUDIO",
-                        onClick = { closeDrawerAnd { onOpenOverlay("THEME_STUDIO") } }
                     )
                     DrawerToolItem(
                         label = "Settings & Stealth Icons",
@@ -944,32 +793,6 @@ fun AppNavigationShell(
                         }
                     }
 
-                    if (isTerminalRunning || isNetlogEnabled) {
-                        OmniSurfaceCard(
-                            onClick = {
-                                showLiveJobsSheet = false
-                                onSelectTab(StudioTabId.TERMINAL)
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Hybrid Terminal & Netlog", style = MaterialTheme.typography.titleSmall)
-                                OmniAccentBadge(
-                                    text = if (isTerminalRunning) "RUNNING" else "NETLOG ON",
-                                    accent = colorScheme.primary
-                                )
-                            }
-                            Text(
-                                text = "Tap to inspect live stdout or stop active process.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
                     if (onlineLanCount > 0 || lanWebServerState.isRunning) {
                         OmniSurfaceCard(
                             onClick = {
@@ -1166,15 +989,6 @@ fun AppNavigationShell(
         )
     }
 
-    if (showWorkspaceManager) {
-        WorkspaceProfileManagerDialog(
-            profiles = workspaces,
-            activeProfileId = activeWorkspaceId,
-            onSwitch = viewModel::switchWorkspace,
-            onSave = viewModel::updateWorkspace,
-            onDismiss = { showWorkspaceManager = false }
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1333,6 +1147,90 @@ private fun DrawerGroupHeader(title: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
     )
+}
+
+@Composable
+private fun DrawerProfileCard(
+    displayName: String,
+    subtitle: String,
+    profile: UserProfile,
+    role: CloudUserRole,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val roleLabel = when (role) {
+        CloudUserRole.OWNER -> "OWNER"
+        CloudUserRole.EDITOR -> "EDITOR"
+        CloudUserRole.VIEWER -> "VIEWER"
+        CloudUserRole.PENDING -> "PENDING"
+        CloudUserRole.OFFLINE_LOCAL -> "LOCAL"
+    }
+    val roleColor = when (role) {
+        CloudUserRole.OWNER, CloudUserRole.EDITOR, CloudUserRole.VIEWER -> omniAlertColor(OmniAlertKind.SUCCESS)
+        CloudUserRole.PENDING -> omniAlertColor(OmniAlertKind.WARNING)
+        CloudUserRole.OFFLINE_LOCAL -> colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        color = colorScheme.surface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 68.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProfileAvatar(profile = profile, size = 44.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = roleColor.copy(alpha = 0.12f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(roleColor)
+                    )
+                    Text(
+                        text = roleLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = roleColor,
+                        maxLines = 1
+                    )
+                }
+            }
+            Icon(Icons.Filled.ChevronRight, contentDescription = "Manage profile", tint = colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
