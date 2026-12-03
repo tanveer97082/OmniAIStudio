@@ -56,14 +56,10 @@ enum class QuickFabAction(val label: String) {
 
 @Serializable
 enum class StudioTabId(val label: String) {
-    HOME("Home"),
     CHAT("Chat"),
-    DIRECTOR("Studio"),
-    PROJECTS("Projects"),
-    MERGER("Media"),
-    GALLERY("Gallery"),
-    CONTENT_HUB("Content"),
-    VAULT("Vault")
+    DIRECTOR("Director"),
+    GALLERY("Publish & Gallery"),
+    VAULT("Settings & Vault")
 }
 
 @Serializable
@@ -79,12 +75,12 @@ data class UiCustomizationConfig(
     val chatWallpaperPath: String = "",
     val wallpaperDimOpacity: Float = 0.65f,
     val bottomNavTabs: List<StudioTabId> = listOf(
-        StudioTabId.HOME,
         StudioTabId.CHAT,
         StudioTabId.DIRECTOR,
-        StudioTabId.PROJECTS
+        StudioTabId.GALLERY,
+        StudioTabId.VAULT
     ),
-    val defaultStartupTab: StudioTabId = StudioTabId.HOME,
+    val defaultStartupTab: StudioTabId = StudioTabId.CHAT,
     val quickFabAction: QuickFabAction = QuickFabAction.DISABLED,
     val hapticFeedbackEnabled: Boolean = true,
     val reducedAnimations: Boolean = false,
@@ -119,13 +115,16 @@ class UiConfigRepository(private val context: Context) {
 
     private fun decodeStoredConfig(raw: String): UiCustomizationConfig {
         val stored = json.parseToJsonElement(raw).jsonObject.toMutableMap()
-        val removedTabs = setOf("TERMINAL", "RESEARCH")
+        val removedTabs = setOf(
+            "TERMINAL", "RESEARCH", "HOME", "PROJECTS", "MERGER",
+            "CONTENT_HUB"
+        )
         val storedTabs = stored["bottomNavTabs"]?.jsonArray.orEmpty()
         stored["bottomNavTabs"] = JsonArray(
             storedTabs.filterNot { it.jsonPrimitive.content in removedTabs }
         )
         if (stored["defaultStartupTab"]?.jsonPrimitive?.content?.let(removedTabs::contains) == true) {
-            stored["defaultStartupTab"] = JsonPrimitive(StudioTabId.HOME.name)
+            stored["defaultStartupTab"] = JsonPrimitive(StudioTabId.CHAT.name)
         }
         if (stored["quickFabAction"]?.jsonPrimitive?.content == "QUICK_TERMINAL") {
             stored["quickFabAction"] = JsonPrimitive(QuickFabAction.DISABLED.name)
@@ -234,7 +233,7 @@ class UiConfigRepository(private val context: Context) {
         }
         val distinctTabs = cfg.bottomNavTabs.distinct().take(MAX_NAV_TABS).let { list ->
             if (list.size >= MIN_NAV_TABS) list
-            else listOf(StudioTabId.HOME, StudioTabId.CHAT, StudioTabId.DIRECTOR, StudioTabId.PROJECTS)
+            else listOf(StudioTabId.CHAT, StudioTabId.DIRECTOR, StudioTabId.GALLERY, StudioTabId.VAULT)
         }
         return cfg.copy(
             customAccentHex = validHex,

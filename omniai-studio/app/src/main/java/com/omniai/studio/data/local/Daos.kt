@@ -240,6 +240,13 @@ interface RenderJobDao {
         updatedAt: Long = System.currentTimeMillis()
     )
 
+    @Query("UPDATE render_jobs SET scenesPayloadJson = :payloadJson, updatedAt = :updatedAt WHERE id = :jobId")
+    suspend fun updatePayload(
+        jobId: Long,
+        payloadJson: String,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
     @Delete
     suspend fun delete(job: RenderJobEntity)
 }

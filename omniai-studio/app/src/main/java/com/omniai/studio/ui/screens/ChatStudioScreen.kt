@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Stop
@@ -175,6 +176,11 @@ fun ChatStudioScreen(
     val messages by viewModel.activeMessages.collectAsState()
     val presets by viewModel.promptPresets.collectAsState()
     val isStreaming by viewModel.isStreamingChat.collectAsState()
+    val isCreatingChatVideo by viewModel.isCreatingChatVideo.collectAsState()
+    val renderJobs by viewModel.renderJobs.collectAsState()
+    val latestCloudRender = remember(renderJobs) {
+        renderJobs.firstOrNull(viewModel::hasCloudRenderJob)
+    }
     val failoverBanner by viewModel.failoverBanner.collectAsState()
     val memorySnapshot by viewModel.activeMemorySnapshot.collectAsState()
     val isCompactingMemory by viewModel.isCompactingMemory.collectAsState()
@@ -295,6 +301,7 @@ fun ChatStudioScreen(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLocale)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "OmniAI Quick Voice ($voiceLocale)...")
             }
+
             try {
                 speechLauncher.launch(intent)
             } catch (_: Exception) {
@@ -703,6 +710,36 @@ fun ChatStudioScreen(
                 )
             }
 
+            latestCloudRender?.let { job ->
+                val publicVideoUrl = viewModel.publicVideoUrlForRenderJob(job)
+                Surface(
+                    color = colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(OmniDesignTokens.CardRadius),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            "Kaggle render · ${job.status} ${job.progressPercent}% · ${viewModel.workerStatusForRenderJob(job).ifBlank { job.statusMessage }}",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (publicVideoUrl.isNotBlank()) {
+                            Text(
+                                "Supabase video: $publicVideoUrl",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // Sleek Rounded Bottom Input Capsule (Level 2 Elevated Surface)
             Surface(
                 color = colorScheme.surfaceVariant,
@@ -760,6 +797,39 @@ fun ChatStudioScreen(
                         modifier = Modifier.weight(1f),
                         maxLines = 4
                     )
+
+                    IconButton(
+                        onClick = { viewModel.generateVideoFromChatPrompt(inputPrompt) },
+                        enabled = inputPrompt.isNotBlank() && !isCreatingChatVideo && !isStreaming,
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = OmniDesignTokens.MinTouchTarget,
+                            minHeight = OmniDesignTokens.MinTouchTarget
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MovieCreation,
+                            contentDescription = "Generate video from chat prompt",
+                            tint = if (isCreatingChatVideo) primaryColor else colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            ocrImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.defaultMinSize(
+                            minWidth = OmniDesignTokens.MinTouchTarget,
+                            minHeight = OmniDesignTokens.MinTouchTarget
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DocumentScanner,
+                            contentDescription = "Scan image text into prompt",
+                            tint = if (isRunningOcr) primaryColor else colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     IconButton(
                         onClick = {

@@ -69,36 +69,26 @@ fun CommandPaletteDialog(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val threads by viewModel.chatThreads.collectAsState()
-    val videoScripts by viewModel.videoScriptsWithRelations.collectAsState()
-    val projects by viewModel.projects.collectAsState()
     var query by remember { mutableStateOf("") }
 
     val trimmed = query.trim()
     val quickActions = remember(onNavigateTab, onOpenOverlay, onDismiss) {
         listOf(
             PaletteActionItem(
-                id = "act_home",
+                id = "act_chat",
                 category = "Quick Action",
-                title = "Open Home Bento Dashboard",
-                subtitle = "Hero Niche Next Episode, GPU Quota Ring, Active Project Push & Recent Activity",
-                icon = Icons.Filled.Home,
-                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.HOME); onDismiss() }
+                title = "Open Chat",
+                subtitle = "Minimal AI chat, OCR, voice, and scripts",
+                icon = Icons.Filled.ChatBubble,
+                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.CHAT); onDismiss() }
             ),
             PaletteActionItem(
-                id = "act_projects",
+                id = "act_gallery",
                 category = "Quick Action",
-                title = "Open Projects & Git Auto-Push Hub",
-                subtitle = "Kanban Board, Code Editor, AI ### FILE Splitter, Atomic Git Push & Actions Monitor",
-                icon = Icons.Filled.FolderSpecial,
-                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.PROJECTS); onDismiss() }
-            ),
-            PaletteActionItem(
-                id = "act_content_hub",
-                category = "Quick Action",
-                title = "Open Content DB & Social SEO Hub",
-                subtitle = "Chats Archive, Normalized Scripts/Scenes, YT/IG/FB SEO & CSV Export",
-                icon = Icons.Filled.Storage,
-                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.CONTENT_HUB); onDismiss() }
+                title = "Open Publish & Gallery",
+                subtitle = "Downloaded videos and social publishing",
+                icon = Icons.Filled.Download,
+                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.GALLERY); onDismiss() }
             ),
             PaletteActionItem(
                 id = "act_cloud_account",
@@ -117,36 +107,12 @@ fun CommandPaletteDialog(
                 onExecute = { onOpenOverlay("BACKUP_CENTER"); onDismiss() }
             ),
             PaletteActionItem(
-                id = "act_theme",
-                category = "Settings",
-                title = "UI Theme & Layout Studio",
-                subtitle = "6 Presets, Custom Hex Accent, Wallpaper, Bottom Nav & Quick FAB",
-                icon = Icons.Filled.Palette,
-                onExecute = { onOpenOverlay("THEME_STUDIO"); onDismiss() }
-            ),
-            PaletteActionItem(
-                id = "act_analytics",
-                category = "Quick Action",
-                title = "Open Analytics & GPU Telemetry",
-                subtitle = "Token velocity, provider latency & Kaggle 30h quota charts",
-                icon = Icons.Filled.BarChart,
-                onExecute = { onOpenOverlay("ANALYTICS"); onDismiss() }
-            ),
-            PaletteActionItem(
                 id = "act_settings",
                 category = "Settings",
                 title = "Open Settings Hub",
                 subtitle = "Appearance, AI Engine, RSS Agent, Duress PIN & Diagnostics",
                 icon = Icons.Filled.Settings,
                 onExecute = { onOpenOverlay("SETTINGS_HUB"); onDismiss() }
-            ),
-            PaletteActionItem(
-                id = "act_chains",
-                category = "Quick Action",
-                title = "Open Prompt Chains & Workflows",
-                subtitle = "Run multi-step Viral Shorts or Deep Research workflows",
-                icon = Icons.Filled.ChatBubble,
-                onExecute = { onOpenOverlay("CHAIN_RUNNER"); onDismiss() }
             ),
             PaletteActionItem(
                 id = "act_director",
@@ -161,41 +127,6 @@ fun CommandPaletteDialog(
 
     val allItems = buildList {
         addAll(quickActions)
-
-        projects.take(10).forEach { proj ->
-            add(
-                PaletteActionItem(
-                    id = "proj_${proj.id}",
-                    category = "Project",
-                    title = "${proj.name} (${proj.status})",
-                    subtitle = if (proj.githubRepo.isNotBlank()) "${proj.githubOwner}/${proj.githubRepo}@${proj.githubBranch}" else "Local workspace · ${proj.slug}",
-                    icon = Icons.Filled.FolderSpecial,
-                    onExecute = {
-                        viewModel.selectProject(proj.id)
-                        onOpenOverlay("NONE")
-                        onNavigateTab(StudioTabId.PROJECTS)
-                        onDismiss()
-                    }
-                )
-            )
-        }
-
-        videoScripts.take(10).forEach { bundle ->
-            add(
-                PaletteActionItem(
-                    id = "script_${bundle.script.id}",
-                    category = "Video Script",
-                    title = "[${bundle.script.status}] ${bundle.script.title}",
-                    subtitle = "${bundle.scenes.size} scenes · ${bundle.socialPosts.size} YT/IG/FB posts",
-                    icon = Icons.Filled.Storage,
-                    onExecute = {
-                        onOpenOverlay("NONE")
-                        onNavigateTab(StudioTabId.CONTENT_HUB)
-                        onDismiss()
-                    }
-                )
-            )
-        }
 
         threads.take(12).forEach { thread ->
             add(

@@ -3,8 +3,8 @@
 -- Google OAuth 2.0 PKCE + Server-Enforced Row Level Security (RLS) RBAC
 -- ============================================================================
 -- Ready for 1-paste execution inside Supabase Dashboard -> SQL Editor.
--- Zero binary files allowed: omni_sync_records stores GZIP+Base64 text capped
--- strictly at 256 KB (262,144 bytes) per row.
+-- omni_sync_records remains text-only (GZIP+Base64, max 256 KB per row);
+-- rendered MP4s and thumbnails live in the public-read rendered-videos bucket.
 -- ============================================================================
 
 -- 1. USER PROFILES & RBAC TABLE
@@ -38,11 +38,9 @@ as $$
 $$;
 
 create or replace function public.is_approved_user()
-returns booleanpython3 -c "with open('omniai-studio/supabase/schema_and_rls.sql') as f: text = f.read(); print('=== TABLES ==='); print('\n'.join(re.findall(r'create table[^\;]+\;', text, re.I))); print('=== FUNCTIONS ==='); print('\n---\n'.join(re.findall(r'create (?:or replace )?function[^\$]+\$\$.*?\$\$;', text, re.I | re.S))); print('=== TRIGGERS ==='); print('\n'.join(re.findall(r'create trigger[^\;]+\;', text, re.I))); print('=== POLICIES ==='); print('\n'.join(re.findall(r'create policy[^\;]+\;', text, re.I)))" > /tmp/parsed.txt
-cat /tmp/parsed.txt
-
+returns boolean
 language sql
-stablepython3 -c "with open('omniai-studio/supabase/schema_and_rls.sql') as f: text = f.read(); import re; print('=== TABLES ==='); [print(m.group(0)[:150]) for m in re.finditer(r'create table[^\(]+\([^\;]+\);', text, re.I)]; print('=== FUNCTIONS ==='); [print(fn.group(0)) for fn in re.finditer(r'create (?:or replace )?function [^\(]+\(', text, re.I)]; print('=== TRIGGERS ==='); [print(tr.group(0)) for tr in re.finditer(r'create trigger [^\n]+', text, re.I)]; print('=== POLICIES ==='); [print(p.group(0)) for p in re.finditer(r'create policy [^\n]+', text, re.I)]"
+stable
 security definer
 set search_path = public
 as $$
@@ -478,4 +476,235 @@ create policy "user_api_credentials_delete_self"
         auth.uid() = user_id
         and public.is_approved_user()
         and public.get_my_role() = 'OWNER'
+    );
+
+-- ============================================================================
+-- 8. CHAT-FIRST MULTI-CHARACTER RENDERING AND PUBLISHING
+-- ============================================================================
+
+create table if not exists public.chat_sessions (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    title text not null default '',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (id, user_id)
+);
+
+create table if not exists public.chat_messages (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    session_id uuid not null,
+    role text not null check (role in ('system', 'user', 'assistant')),
+    content text not null,
+    script_json jsonb not null default '{}'::jsonb,
+    created_at timestamptz not null default now(),
+    foreign key (session_id, user_id)
+        references public.chat_sessions(id, user_id) on delete cascade
+);
+create index if not exists idx_chat_messages_session_created
+    on public.chat_messages(session_id, created_at);
+
+create table if not exists public.character_profiles (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    character_name text not null,
+    voice_id text not null,
+    avatar_seed text not null default '',
+    image_url text not null default '',
+    style_prompt text not null default '',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (id, user_id)
+);
+
+create table if not exists public.render_jobs (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    script_json jsonb not null check (jsonb_typeof(script_json) = 'object'),
+    aspect_ratio text not null check (aspect_ratio in ('16:9', '9:16')),
+    status text not null default 'queued'
+        check (status in ('queued', 'submitted', 'rendering', 'uploading', 'completed', 'failed')),
+    kaggle_job_id text,
+    worker_id text,
+    public_video_url text,
+    thumbnail_url text,
+    error_log text not null default '',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (id, user_id)
+);
+alter table public.render_jobs
+    add column if not exists worker_id text;
+
+create unique index if not exists idx_render_jobs_kaggle_job_id
+    on public.render_jobs(kaggle_job_id)
+    where kaggle_job_id is not null;
+create index if not exists idx_render_jobs_user_created
+    on public.render_jobs(user_id, created_at desc);
+create index if not exists idx_render_jobs_queued
+    on public.render_jobs(created_at, id)
+    where status = 'queued';
+
+create or replace function public.claim_next_render_job(worker_id text)
+returns setof public.render_jobs
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+begin
+    if nullif(btrim($1), '') is null then
+        raise exception 'worker_id is required' using errcode = '22023';
+    end if;
+
+    return query
+    with next_job as (
+        select job.id
+        from public.render_jobs as job
+        where job.status = 'queued'
+        order by job.created_at, job.id
+        for update skip locked
+        limit 1
+    )
+    update public.render_jobs as job
+    set status = 'rendering',
+        worker_id = $1,
+        updated_at = now()
+    from next_job
+    where job.id = next_job.id
+    returning job.*;
+end;
+$$;
+
+revoke all on function public.claim_next_render_job(text) from public, anon, authenticated;
+grant execute on function public.claim_next_render_job(text) to service_role;
+
+create table if not exists public.publish_queue (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    render_job_id uuid not null,
+    platform text not null check (platform in ('youtube', 'instagram', 'facebook')),
+    title text not null default '',
+    description text not null default '',
+    tags jsonb not null default '[]'::jsonb check (jsonb_typeof(tags) = 'array'),
+    scheduled_at timestamptz,
+    status text not null default 'queued'
+        check (status in ('queued', 'scheduled', 'publishing', 'published', 'failed', 'cancelled')),
+    platform_post_id text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    foreign key (render_job_id, user_id)
+        references public.render_jobs(id, user_id) on delete cascade
+);
+create index if not exists idx_publish_queue_due
+    on public.publish_queue(user_id, scheduled_at)
+    where status in ('queued', 'scheduled');
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    new.updated_at := now();
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_chat_sessions_updated_at on public.chat_sessions;
+create trigger trg_chat_sessions_updated_at before update on public.chat_sessions
+    for each row execute function public.set_updated_at();
+drop trigger if exists trg_character_profiles_updated_at on public.character_profiles;
+create trigger trg_character_profiles_updated_at before update on public.character_profiles
+    for each row execute function public.set_updated_at();
+drop trigger if exists trg_render_jobs_updated_at on public.render_jobs;
+create trigger trg_render_jobs_updated_at before update on public.render_jobs
+    for each row execute function public.set_updated_at();
+drop trigger if exists trg_publish_queue_updated_at on public.publish_queue;
+create trigger trg_publish_queue_updated_at before update on public.publish_queue
+    for each row execute function public.set_updated_at();
+
+alter table public.chat_sessions enable row level security;
+alter table public.chat_sessions force row level security;
+alter table public.chat_messages enable row level security;
+alter table public.chat_messages force row level security;
+alter table public.character_profiles enable row level security;
+alter table public.character_profiles force row level security;
+alter table public.render_jobs enable row level security;
+alter table public.render_jobs force row level security;
+alter table public.publish_queue enable row level security;
+alter table public.publish_queue force row level security;
+
+revoke all on public.chat_sessions, public.chat_messages, public.character_profiles,
+    public.render_jobs, public.publish_queue from anon, public, authenticated;
+grant select, insert, update, delete on public.chat_sessions, public.chat_messages,
+    public.character_profiles, public.render_jobs, public.publish_queue to authenticated;
+
+drop policy if exists "chat_sessions_owner_only" on public.chat_sessions;
+create policy "chat_sessions_owner_only" on public.chat_sessions
+    for all to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
+
+drop policy if exists "chat_messages_owner_only" on public.chat_messages;
+create policy "chat_messages_owner_only" on public.chat_messages
+    for all to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
+
+drop policy if exists "character_profiles_owner_only" on public.character_profiles;
+create policy "character_profiles_owner_only" on public.character_profiles
+    for all to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
+
+drop policy if exists "render_jobs_owner_only" on public.render_jobs;
+create policy "render_jobs_owner_only" on public.render_jobs
+    for all to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
+
+drop policy if exists "publish_queue_owner_only" on public.publish_queue;
+create policy "publish_queue_owner_only" on public.publish_queue
+    for all to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
+
+-- Public media URLs are read-only; authenticated uploads must be namespaced
+-- beneath the owner's user_id. The Kaggle worker uses the service-role key.
+insert into storage.buckets (id, name, public)
+values ('rendered-videos', 'rendered-videos', true)
+on conflict (id) do update set public = excluded.public;
+
+drop policy if exists "rendered_videos_public_read" on storage.objects;
+create policy "rendered_videos_public_read" on storage.objects
+    for select to public
+    using (bucket_id = 'rendered-videos');
+
+drop policy if exists "rendered_videos_authenticated_insert_own" on storage.objects;
+create policy "rendered_videos_authenticated_insert_own" on storage.objects
+    for insert to authenticated
+    with check (
+        bucket_id = 'rendered-videos'
+        and (storage.foldername(name))[1] = auth.uid()::text
+    );
+
+drop policy if exists "rendered_videos_authenticated_update_own" on storage.objects;
+create policy "rendered_videos_authenticated_update_own" on storage.objects
+    for update to authenticated
+    using (
+        bucket_id = 'rendered-videos'
+        and (storage.foldername(name))[1] = auth.uid()::text
+    )
+    with check (
+        bucket_id = 'rendered-videos'
+        and (storage.foldername(name))[1] = auth.uid()::text
+    );
+
+drop policy if exists "rendered_videos_authenticated_delete_own" on storage.objects;
+create policy "rendered_videos_authenticated_delete_own" on storage.objects
+    for delete to authenticated
+    using (
+        bucket_id = 'rendered-videos'
+        and (storage.foldername(name))[1] = auth.uid()::text
     );

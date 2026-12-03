@@ -57,28 +57,21 @@ import com.omniai.studio.service.QuickVoiceTileService
 import com.omniai.studio.settings.QuickFabAction
 import com.omniai.studio.settings.StudioTabId
 import com.omniai.studio.ui.components.AppNavigationShell
-import com.omniai.studio.ui.screens.AnalyticsScreen
 import com.omniai.studio.ui.screens.AppLockOverlay
 import com.omniai.studio.ui.screens.BackupSyncCenterScreen
-import com.omniai.studio.ui.screens.ChainRunnerScreen
 import com.omniai.studio.ui.screens.ChatStudioScreen
 import com.omniai.studio.ui.screens.CloudLoginScreen
 import com.omniai.studio.ui.screens.CloudAccountScreen
 import com.omniai.studio.ui.screens.CommandPaletteDialog
-import com.omniai.studio.ui.screens.ContentHubScreen
 import com.omniai.studio.ui.screens.DecoySandboxScreen
 import com.omniai.studio.ui.screens.DownloadsGalleryScreen
-import com.omniai.studio.ui.screens.HomeBentoScreen
 import com.omniai.studio.ui.screens.InAppUpdateDialog
 import com.omniai.studio.ui.screens.InitialSetupScreen
 import com.omniai.studio.ui.screens.PendingApprovalLockScreen
-import com.omniai.studio.ui.screens.ProjectDashboardScreen
 import com.omniai.studio.ui.screens.ProfileManagementScreen
 import com.omniai.studio.ui.screens.SettingsHubScreen
-import com.omniai.studio.ui.screens.UiThemeStudioScreen
 import com.omniai.studio.ui.screens.VaultSettingsScreen
 import com.omniai.studio.ui.screens.VideoDirectorScreen
-import com.omniai.studio.ui.screens.VideoMergerScreen
 import com.omniai.studio.ui.theme.OmniAiAmoledTheme
 import com.omniai.studio.ui.theme.OmniAlertKind
 import com.omniai.studio.ui.theme.omniAlertColor
@@ -89,14 +82,10 @@ import com.omniai.studio.worker.UpdateNotificationHelper
 private fun legacyIndexToTab(index: Int): StudioTabId = when (index) {
     0 -> StudioTabId.CHAT
     1 -> StudioTabId.DIRECTOR
-    2 -> StudioTabId.MERGER
+    2 -> StudioTabId.GALLERY
     3 -> StudioTabId.GALLERY
     4 -> StudioTabId.VAULT
-    5 -> StudioTabId.HOME
-    6 -> StudioTabId.CONTENT_HUB
-    7 -> StudioTabId.PROJECTS
-    8 -> StudioTabId.HOME
-    else -> StudioTabId.HOME
+    else -> StudioTabId.CHAT
 }
 
 class MainActivity : FragmentActivity() {
@@ -151,7 +140,7 @@ class MainActivity : FragmentActivity() {
 
                 var selectedTabName by rememberSaveable { mutableStateOf(initialTabName) }
                 val selectedTab = runCatching { StudioTabId.valueOf(selectedTabName) }
-                    .getOrDefault(StudioTabId.HOME)
+                    .getOrDefault(StudioTabId.CHAT)
 
                 // "NONE" | "SETTINGS_HUB" | "THEME_STUDIO" | "BACKUP_CENTER" | "ANALYTICS" | "CHAIN_RUNNER"
                 var activeOverlay by rememberSaveable { mutableStateOf("NONE") }
@@ -189,8 +178,7 @@ class MainActivity : FragmentActivity() {
 
                 val pinnedBottomTabs = uiConfig.bottomNavTabs
                 val unpinnedTabs = StudioTabId.entries.filterNot { it in pinnedBottomTabs }
-                val hideChrome = (selectedTab == StudioTabId.CHAT && isZenFocusMode) ||
-                    (selectedTab == StudioTabId.PROJECTS && isFullscreenCodeEditor)
+                val hideChrome = selectedTab == StudioTabId.CHAT && isZenFocusMode
 
                 fun tapHaptic() {
                     if (uiConfig.hapticFeedbackEnabled) {
@@ -202,7 +190,6 @@ class MainActivity : FragmentActivity() {
                     tapHaptic()
                     activeOverlay = "NONE"
                     if (target != StudioTabId.CHAT) isZenFocusMode = false
-                    if (target != StudioTabId.PROJECTS) isFullscreenCodeEditor = false
                     selectedTabName = target.name
                 }
 
@@ -238,7 +225,7 @@ class MainActivity : FragmentActivity() {
 
                 LaunchedEffect(appSettings.initialSetupComplete, pendingOpenSocialPostId) {
                     if (appSettings.initialSetupComplete && pendingOpenSocialPostId != null) {
-                        navigateToTab(StudioTabId.CONTENT_HUB)
+                        navigateToTab(StudioTabId.GALLERY)
                     }
                 }
 
@@ -318,8 +305,7 @@ class MainActivity : FragmentActivity() {
                                                 navigateToTab(StudioTabId.DIRECTOR)
                                             }
                                             QuickFabAction.GIT_AUTO_PUSH -> {
-                                                navigateToTab(StudioTabId.PROJECTS)
-                                                viewModel.quickGitAutoPushActiveProject()
+                                                navigateToTab(StudioTabId.GALLERY)
                                             }
                                             QuickFabAction.DISABLED -> Unit
                                         }
@@ -345,8 +331,8 @@ class MainActivity : FragmentActivity() {
                                     onOpenDirector = { navigateToTab(StudioTabId.DIRECTOR) },
                                     onOpenBackupCenter = { activeOverlay = "BACKUP_CENTER" },
                                     onOpenCloudAccount = { activeOverlay = "CLOUD_ACCOUNT" },
-                                    onOpenAnalytics = { activeOverlay = "ANALYTICS" },
-                                    onOpenThemeStudio = { activeOverlay = "THEME_STUDIO" },
+                                    onOpenAnalytics = {},
+                                    onOpenThemeStudio = {},
                                     onOpenProfileManagement = {
                                         profileReturnOverlay = "SETTINGS_HUB"
                                         activeOverlay = "PROFILE_MANAGEMENT"
@@ -375,10 +361,6 @@ class MainActivity : FragmentActivity() {
                                         profileRelatedReturnOverlay = "NONE"
                                     }
                                 )
-                                "THEME_STUDIO" -> UiThemeStudioScreen(
-                                    viewModel = viewModel,
-                                    onBack = { activeOverlay = "SETTINGS_HUB" }
-                                )
                                 "BACKUP_CENTER" -> BackupSyncCenterScreen(
                                     viewModel = viewModel,
                                     onBack = {
@@ -386,66 +368,31 @@ class MainActivity : FragmentActivity() {
                                         profileRelatedReturnOverlay = "NONE"
                                     }
                                 )
-                                "ANALYTICS" -> AnalyticsScreen(
-                                    viewModel = viewModel,
-                                    onBack = { activeOverlay = "NONE" }
-                                )
-                                "CHAIN_RUNNER" -> ChainRunnerScreen(
-                                    viewModel = viewModel,
-                                    onBack = { activeOverlay = "NONE" },
-                                    onOpenDirector = { navigateToTab(StudioTabId.DIRECTOR) }
-                                )
                                 else -> {
                                     when (selectedTab) {
-                                        StudioTabId.HOME -> HomeBentoScreen(
-                                            viewModel = viewModel,
-                                            onOpenChat = { navigateToTab(StudioTabId.CHAT) },
-                                            onOpenQuickVoice = {
-                                                navigateToTab(StudioTabId.CHAT)
-                                                viewModel.triggerVoiceAutoLaunch()
-                                            },
-                                            onOpenStudio = { navigateToTab(StudioTabId.DIRECTOR) },
-                                            onOpenProjects = { navigateToTab(StudioTabId.PROJECTS) },
-                                            onOpenAnalytics = { activeOverlay = "ANALYTICS" },
-                                            onOpenGallery = { navigateToTab(StudioTabId.GALLERY) }
-                                        )
                                         StudioTabId.CHAT -> ChatStudioScreen(
                                             viewModel = viewModel,
                                             isZenFocusMode = isZenFocusMode,
                                             onToggleZenFocusMode = {
                                                 tapHaptic()
                                                 isZenFocusMode = !isZenFocusMode
-                                            },
-                                            onOpenWorkflows = { activeOverlay = "CHAIN_RUNNER" }
+                                            }
                                         )
                                         StudioTabId.DIRECTOR -> VideoDirectorScreen(
                                             viewModel = viewModel,
-                                            onOpenContentHub = { navigateToTab(StudioTabId.CONTENT_HUB) }
+                                            onOpenContentHub = { navigateToTab(StudioTabId.GALLERY) }
                                         )
-                                        StudioTabId.MERGER -> VideoMergerScreen(viewModel = viewModel)
                                         StudioTabId.GALLERY -> DownloadsGalleryScreen(
                                             viewModel = viewModel,
-                                            onOpenContentHub = { navigateToTab(StudioTabId.CONTENT_HUB) },
+                                            onOpenContentHub = { navigateToTab(StudioTabId.GALLERY) },
                                             onOpenStudio = { navigateToTab(StudioTabId.DIRECTOR) }
-                                        )
-                                        StudioTabId.CONTENT_HUB -> ContentHubScreen(
-                                            viewModel = viewModel,
-                                            onResumeChat = { navigateToTab(StudioTabId.CHAT) },
-                                            onOpenDirector = { navigateToTab(StudioTabId.DIRECTOR) }
-                                        )
-                                        StudioTabId.PROJECTS -> ProjectDashboardScreen(
-                                            viewModel = viewModel,
-                                            onOpenChat = { navigateToTab(StudioTabId.CHAT) },
-                                            onOpenDirector = { navigateToTab(StudioTabId.DIRECTOR) },
-                                            onFullscreenEditorChanged = { fullscreen ->
-                                                isFullscreenCodeEditor = fullscreen
-                                            }
                                         )
                                         StudioTabId.VAULT -> VaultSettingsScreen(
                                             activity = this@MainActivity,
                                             biometricManager = app.biometricAuthManager,
                                             viewModel = viewModel,
-                                            onOpenCloudAccount = { activeOverlay = "CLOUD_ACCOUNT" }
+                                            onOpenCloudAccount = { activeOverlay = "CLOUD_ACCOUNT" },
+                                            onOpenBackupCenter = { activeOverlay = "BACKUP_CENTER" }
                                         )
                                     }
                                 }
@@ -455,7 +402,7 @@ class MainActivity : FragmentActivity() {
                     } else {
                         InitialSetupScreen(
                             viewModel = viewModel,
-                            onCompleted = { selectedTabName = StudioTabId.HOME.name }
+                            onCompleted = { selectedTabName = StudioTabId.CHAT.name }
                         )
                     }
 

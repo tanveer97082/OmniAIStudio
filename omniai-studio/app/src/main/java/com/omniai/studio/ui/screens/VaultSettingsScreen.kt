@@ -109,7 +109,8 @@ fun VaultSettingsScreen(
     activity: FragmentActivity,
     biometricManager: BiometricAuthManager,
     viewModel: OmniAiViewModel,
-    onOpenCloudAccount: () -> Unit = {}
+    onOpenCloudAccount: () -> Unit = {},
+    onOpenBackupCenter: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val snapshot by viewModel.vaultSnapshot.collectAsState()
@@ -128,6 +129,9 @@ fun VaultSettingsScreen(
     val isRemoteWorkerBusy by viewModel.isRemoteWorkerBusy.collectAsState()
     val isDetectingTgChatId by viewModel.isDetectingTelegramChatId.collectAsState()
     val isBackupBusy by viewModel.isBackupCenterBusy.collectAsState()
+    val backupCenterStatus by viewModel.backupCenterStatus.collectAsState()
+    val telegramAutoBackupEnabled by viewModel.telegramAutoBackupEnabled.collectAsState()
+    val telegramAutoBackupIntervalDays by viewModel.telegramAutoBackupIntervalDays.collectAsState()
     val youTubeProfiles by viewModel.youTubeProfiles.collectAsState()
     val activeYouTubeProfileId by viewModel.activeYouTubeProfileId.collectAsState()
 
@@ -147,6 +151,7 @@ fun VaultSettingsScreen(
 
     var poolLabel by remember { mutableStateOf("") }
     var poolUsername by remember { mutableStateOf("") }
+    var telegramBackupPassphrase by remember { mutableStateOf("") }
     var poolApiKey by remember { mutableStateOf("") }
     var ytProfileLabel by remember { mutableStateOf("") }
     var ytProfileClientId by remember { mutableStateOf("") }
@@ -945,6 +950,113 @@ fun VaultSettingsScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Save & Test Bot")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenBackupCenter,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.CloudSync, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Encrypted Telegram Backup & Restore")
+                    }
+
+                    OutlinedTextField(
+                        value = telegramBackupPassphrase,
+                        onValueChange = { telegramBackupPassphrase = it },
+                        label = { Text("AES-GCM backup passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        enabled = !isBackupBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            viewModel.saveTelegramCredentials(
+                                botToken = draft.telegramBotToken,
+                                chatId = draft.telegramChatId,
+                                apiId = draft.telegramApiId,
+                                apiHash = draft.telegramApiHash
+                            )
+                            viewModel.sendEncryptedSnapshotToTelegram(telegramBackupPassphrase)
+                        },
+                        enabled = !isBackupBusy &&
+                            telegramBackupPassphrase.length >= 6 &&
+                            draft.telegramBotToken.isNotBlank() &&
+                            draft.telegramChatId.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.CloudSync, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isBackupBusy) "Encrypting & Sending..." else "Back Up Encrypted Snapshot Now")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Scheduled Telegram Backup", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Encrypted snapshot · ${if (telegramAutoBackupIntervalDays == 7) "weekly" else "daily"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = telegramAutoBackupEnabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.saveTelegramCredentials(
+                                    botToken = draft.telegramBotToken,
+                                    chatId = draft.telegramChatId,
+                                    apiId = draft.telegramApiId,
+                                    apiHash = draft.telegramApiHash
+                                )
+                                viewModel.setTelegramAutoBackupSchedule(
+                                    enabled,
+                                    telegramAutoBackupIntervalDays,
+                                    telegramBackupPassphrase
+                                )
+                            },
+                            enabled = !isBackupBusy
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setTelegramAutoBackupSchedule(
+                                    telegramAutoBackupEnabled,
+                                    1,
+                                    telegramBackupPassphrase
+                                )
+                            },
+                            enabled = !isBackupBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Daily")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setTelegramAutoBackupSchedule(
+                                    telegramAutoBackupEnabled,
+                                    7,
+                                    telegramBackupPassphrase
+                                )
+                            },
+                            enabled = !isBackupBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Weekly")
+                        }
+                    }
+                    if (backupCenterStatus.isNotBlank()) {
+                        Text(
+                            backupCenterStatus,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     }
                 }

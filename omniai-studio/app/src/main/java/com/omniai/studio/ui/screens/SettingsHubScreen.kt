@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -91,6 +91,7 @@ import androidx.fragment.app.FragmentActivity
 import com.omniai.studio.BuildConfig
 import com.omniai.studio.data.local.AppSettingsRepository
 import com.omniai.studio.data.local.AutoTypeSpeedMode
+import com.omniai.studio.data.remote.DownloadState
 import com.omniai.studio.cloud.CloudUserRole
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -126,6 +127,7 @@ fun SettingsHubScreen(
     val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsState()
     val storage by viewModel.storageUsage.collectAsState()
     val otaState by viewModel.otaState.collectAsState()
+    val otaDownloadState by viewModel.otaDownloadState.collectAsState()
     val crashLog by viewModel.crashLogText.collectAsState()
     val weeklyUsedGpuHours by viewModel.weeklyUsedGpuHours.collectAsState()
     val rssFeeds by viewModel.rssFeeds.collectAsState()
@@ -171,6 +173,9 @@ fun SettingsHubScreen(
         viewModel.refreshCrashLog()
         viewModel.refreshAdobeAppBindings()
         viewModel.refreshDeviceHealth()
+        if (otaState.latestRelease == null && !otaState.isChecking) {
+            viewModel.checkGitHubOtaUpdate()
+        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -236,6 +241,100 @@ fun SettingsHubScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        item {
+            val release = otaState.latestRelease
+            val downloadProgress = otaDownloadState as? DownloadState.Downloading
+            val buttonColors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = MaterialTheme.colorScheme.surface
+            )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("App updates", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = when {
+                            otaState.isChecking -> "Checking GitHub Releases…"
+                            otaState.updateAvailable -> "Version ${release?.tagName} is available"
+                            else -> otaState.message ?: "Current version ${BuildConfig.VERSION_NAME}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (otaState.updateAvailable && release != null) {
+                        Text(
+                            text = release.body.ifBlank { "No release notes were provided." },
+                            modifier = Modifier
+                                .heightIn(max = 112.dp)
+                                .verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (!viewModel.canDownloadLatestOtaApk()) {
+                            Text(
+                                "This release has no trusted APK download.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    (otaDownloadState as? DownloadState.Error)?.let { error ->
+                        Text(
+                            error.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (otaState.isDownloading) {
+                        val percent = downloadProgress?.percent ?: otaState.downloadProgress
+                        LinearProgressIndicator(
+                            progress = { (percent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text("$percent% downloaded", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.checkGitHubOtaUpdate() },
+                            enabled = !otaState.isChecking &&
+                                !otaState.isDownloading &&
+                                otaState.downloadedApkFile == null,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Check for Updates")
+                        }
+                        if (otaState.updateAvailable && otaState.downloadedApkFile != null) {
+                            Button(
+                                onClick = viewModel::installDownloadedOtaApk,
+                                colors = buttonColors,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Install Update")
+                            }
+                        } else if (otaState.updateAvailable && viewModel.canDownloadLatestOtaApk()) {
+                            Button(
+                                onClick = { viewModel.downloadLatestOtaApk() },
+                                enabled = !otaState.isDownloading,
+                                colors = buttonColors,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Download Update")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // v5.5 Cloud DB & Roles (Supabase PostgreSQL Compressed Delta Sync + Google OAuth PKCE)
@@ -305,10 +404,8 @@ fun SettingsHubScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Backup Center")
                                 }
-                                OutlinedButton(onClick = onOpenAnalytics, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Filled.BarChart, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Analytics")
+                                OutlinedButton(onClick = { pendingBackupMode = "EXPORT" }, modifier = Modifier.weight(1f)) {
+                                    Text("Encrypted Export")
                                 }
                             }
                             Text("Encrypted .omniai backup", style = MaterialTheme.typography.labelMedium)
@@ -441,13 +538,6 @@ fun SettingsHubScreen(
                         Icon(Icons.Filled.ChevronRight, contentDescription = null)
                     }
 
-                    OutlinedButton(
-                        onClick = onOpenThemeStudio,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Appearance & Minimal Theme", modifier = Modifier.weight(1f))
-                        Icon(Icons.Filled.ChevronRight, contentDescription = null)
-                    }
                 }
                 }
             }
@@ -1274,19 +1364,6 @@ fun SettingsHubScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                    Text(
-                        "Current build: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = settings.otaGithubRepo,
-                        onValueChange = viewModel::setOtaGithubRepository,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("OTA GitHub Repo") },
-                        placeholder = { Text("owner/repository") },
-                        singleLine = true
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1309,46 +1386,6 @@ fun SettingsHubScreen(
                             }
                         }
                     }
-                    val otaStatusColor = when {
-                        otaState.isChecking -> omniAlertColor(OmniAlertKind.INFO)
-                        otaState.updateAvailable -> omniAlertColor(OmniAlertKind.INFO)
-                        otaState.message?.contains("failed", ignoreCase = true) == true ->
-                            omniAlertColor(OmniAlertKind.DANGER)
-                        otaState.message?.contains("up to date", ignoreCase = true) == true ->
-                            omniAlertColor(OmniAlertKind.SUCCESS)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            when {
-                                otaState.isChecking -> "Checking..."
-                                otaState.updateAvailable -> "v${otaState.latestRelease?.tagName} available"
-                                otaState.message?.contains("up to date", ignoreCase = true) == true -> "Up to date"
-                                else -> otaState.message ?: "Updates have not been checked."
-                            },
-                            modifier = Modifier.weight(1f),
-                            color = otaStatusColor,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        OutlinedButton(
-                            onClick = { viewModel.checkGitHubOtaUpdate(manual = true) },
-                            enabled = !otaState.isChecking && !otaState.isDownloading
-                        ) {
-                            Icon(Icons.Filled.SystemUpdate, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Check for Update Now")
-                        }
-                    }
-                    if (otaState.updateAvailable) {
-                        TextButton(onClick = onOpenUpdateDialog) {
-                            Text("Review update")
-                        }
-                    }
-
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
                     Text("Local Crash Diagnostics (filesDir/crash_log.txt)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

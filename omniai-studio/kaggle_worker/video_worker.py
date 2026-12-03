@@ -17,18 +17,27 @@ subtitles, subtle bottom-right `watermark_text` drawtext overlay, and optional
   Instagram Reels upload (`META_PAGE_ID`, `META_IG_USER_ID`, `META_PAGE_ACCESS_TOKEN`).
 - v5.2 Direct Kaggle-to-Telegram 2 GB MTProto upload (including the live YouTube URL
   inside the completion alert) with automatic HTTP Bot API / 45 MB FFmpeg split fallback.
+- Optional FastAPI `POST /render` structured JSON entry point (`--serve`); Supabase
+  Storage upload and render-job callbacks use Kaggle Secrets when configured.
+- Optional `--poll-queue --worker-id ...` atomically claims shared Supabase render jobs.
 """
 
 import argparse
 import asyncio
 import concurrent.futures
+from datetime import datetime, timezone
+import ipaddress
 import json
 import math
 import os
+import re
+import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Coroutine, Dict, List, Optional, Tuple, TypeVar
@@ -48,6 +57,15 @@ VOICE_MAP = {
     "English Female": "en-US-AvaNeural",
 }
 SUPPORTED_DIALOGUE_VOICES = set(VOICE_MAP) | set(VOICE_MAP.values())
+EMOTION_PROSODY = {
+    "excited": (1.08, "+12Hz"),
+    "happy": (1.04, "+6Hz"),
+    "sad": (0.92, "-8Hz"),
+    "angry": (1.06, "+10Hz"),
+    "calm": (0.94, "-3Hz"),
+    "whisper": (0.9, "-5Hz"),
+}
+ASPECT_RATIOS = {"9:16", "16:9"}
 
 T = TypeVar("T")
 
@@ -286,14 +304,55 @@ async def synthesize_voice_and_srt(
     audio_out: Path,
     srt_out: Path,
     speed_factor: float = 1.0,
+    emotion: str = "neutral",
 ) -> float:
     """Generate MP3 voiceover via edge-tts and build a timed SRT file from word boundaries."""
+    kokoro_voice = voice_name.removeprefix("kokoro:").strip()
+    if voice_name.startswith("kokoro:"):
+        try:
+            import numpy as np
+            import soundfile as sf
+            from kokoro import KPipeline
+
+            lang_code = kokoro_voice[:1].lower()
+            pipeline = KPipeline(lang_code=lang_code)
+            audio_chunks = [
+                audio.detach().cpu().numpy()
+                for _, _, audio in pipeline(
+                    text.strip(),
+                    voice=kokoro_voice,
+                    speed=max(0.75, min(1.5, float(speed_factor))),
+                )
+            ]
+            if not audio_chunks:
+                raise RuntimeError("Kokoro returned no audio.")
+            sf.write(str(audio_out), np.concatenate(audio_chunks), 24000)
+            total_duration = probe_duration(audio_out)
+            clean_text = text.strip()
+            srt_out.write_text(
+                f"1\n{format_srt_timestamp(0)} --> {format_srt_timestamp(total_duration)}\n{clean_text}\n",
+                encoding="utf-8",
+            )
+            return total_duration
+        except ImportError:
+            print("[TTS] Kokoro is unavailable; falling back to Edge-TTS.", flush=True)
+            voice_name = "en-US-AndrewNeural"
+        except Exception as exc:
+            print(f"[TTS] Kokoro synthesis failed ({exc}); falling back to Edge-TTS.", flush=True)
+            voice_name = "en-US-AndrewNeural"
+
     import edge_tts
 
     resolved_voice = VOICE_MAP.get(voice_name, voice_name or "en-US-AndrewNeural")
     clean_text = text.strip() or "Cinematic visual sequence."
-    rate_str = format_tts_rate(speed_factor)
-    communicate = edge_tts.Communicate(clean_text, resolved_voice, rate=rate_str)
+    emotion_rate, emotion_pitch = EMOTION_PROSODY.get(emotion.lower(), (1.0, "+0Hz"))
+    rate_str = format_tts_rate(speed_factor * emotion_rate)
+    communicate = edge_tts.Communicate(
+        clean_text,
+        resolved_voice,
+        rate=rate_str,
+        pitch=emotion_pitch,
+    )
 
     word_events: List[Tuple[float, float, str]] = []
     with open(audio_out, "wb") as audio_file:
@@ -341,7 +400,11 @@ def normalize_dialogue_lines(dialogue: Any, default_voice: str) -> List[Dict[str
         if not text:
             continue
         voice = str(line.get("voice") or default_voice).strip()
-        if voice not in SUPPORTED_DIALOGUE_VOICES:
+        if (
+            voice not in SUPPORTED_DIALOGUE_VOICES
+            and not re.fullmatch(r"[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural", voice)
+            and not voice.startswith("kokoro:")
+        ):
             voice = default_voice
         normalized.append(
             {
@@ -355,6 +418,71 @@ def normalize_dialogue_lines(dialogue: Any, default_voice: str) -> List[Dict[str
     return normalized
 
 
+def normalize_scene_dialogue(
+    scene: Dict[str, Any],
+    default_voice: str,
+    character_profiles: Dict[str, Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    raw_dialogue = scene.get("dialogue")
+    if isinstance(raw_dialogue, str):
+        raw_dialogue = [{
+            "dialogue": raw_dialogue,
+            "character_id": scene.get("character_id", ""),
+            "character_name": scene.get("character_name", "Character"),
+            "voice_id": scene.get("voice_id", ""),
+            "emotion": scene.get("emotion", "neutral"),
+            "avatar_image_path": scene.get("avatar_image_path", ""),
+        }]
+    elif isinstance(raw_dialogue, dict):
+        raw_dialogue = [raw_dialogue]
+    if not isinstance(raw_dialogue, list):
+        return []
+
+    raw_dialogue = [
+        {**line, "text": line.get("text") or line.get("dialogue") or ""}
+        for line in raw_dialogue
+        if isinstance(line, dict) and str(line.get("text") or line.get("dialogue") or "").strip()
+    ]
+
+    normalized = normalize_dialogue_lines(raw_dialogue, default_voice)
+    output: List[Dict[str, str]] = []
+    for index, line in enumerate(normalized):
+        source = raw_dialogue[index]
+        character_id = str(source.get("character_id") or scene.get("character_id") or f"speaker_{index + 1}")
+        profile = character_profiles.get(character_id, {})
+        voice_id = str(
+            source.get("voice_id")
+            or source.get("voice")
+            or scene.get("voice_id")
+            or profile.get("voice_id")
+            or line["voice"]
+        ).strip()
+        resolved_voice = normalize_dialogue_lines(
+            [{"text": line["text"], "voice": voice_id, "character_name": line["character_name"]}],
+            default_voice,
+        )[0]["voice"]
+        output.append({
+            "character_id": character_id,
+            "character_name": str(source.get("character_name") or scene.get("character_name") or line["character_name"]),
+            "voice": resolved_voice,
+            "emotion": str(source.get("emotion") or scene.get("emotion") or "neutral").strip().lower(),
+            "text": line["text"],
+            "avatar_image_path": str(
+                source.get("avatar_image_path")
+                or scene.get("avatar_image_path")
+                or profile.get("avatar_image_path")
+                or ""
+            ),
+            "avatar_image_url": str(
+                source.get("avatar_image_url")
+                or scene.get("avatar_image_url")
+                or profile.get("image_url")
+                or ""
+            ),
+        })
+    return output
+
+
 def parse_srt_timestamp(timestamp: str) -> float:
     hours, minutes, seconds = timestamp.replace(",", ".").split(":")
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
@@ -365,6 +493,7 @@ async def synthesize_dialogue_and_srt(
     audio_out: Path,
     srt_out: Path,
     speed_factor: float = 1.0,
+    segments_out: Optional[List[Dict[str, Any]]] = None,
 ) -> float:
     """Render each speaker separately, then concatenate audio and offset captions."""
     audio_parts: List[Path] = []
@@ -381,8 +510,21 @@ async def synthesize_dialogue_and_srt(
             audio_out=part_audio,
             srt_out=part_srt,
             speed_factor=speed_factor,
+            emotion=line.get("emotion", "neutral"),
         )
         audio_parts.append(part_audio)
+        if segments_out is not None:
+            segments_out.append({
+                "character_id": line.get("character_id", ""),
+                "character_name": line["character_name"],
+                "voice": line["voice"],
+                "emotion": line.get("emotion", "neutral"),
+                "audio_path": str(part_audio),
+                "start_sec": time_offset,
+                "duration_sec": duration,
+                "avatar_image_path": line.get("avatar_image_path", ""),
+                "avatar_image_url": line.get("avatar_image_url", ""),
+            })
 
         blocks = part_srt.read_text(encoding="utf-8").strip().split("\n\n")
         for block in blocks:
@@ -429,9 +571,149 @@ async def synthesize_dialogue_and_srt(
 
 def resolve_dimensions(aspect_ratio: str) -> Tuple[int, int]:
     """Wan 2.1 1.3B native dimensions (multiples of 16)."""
-    if aspect_ratio.strip() == "9:16":
+    if aspect_ratio not in ASPECT_RATIOS:
+        raise ValueError(f"Unsupported aspect_ratio {aspect_ratio!r}; use '9:16' or '16:9'.")
+    if aspect_ratio == "9:16":
         return (480, 832)
     return (832, 480)
+
+
+def render_avatar_animation(
+    item: Dict[str, Any],
+    output_path: Path,
+    aspect_ratio: str,
+) -> Optional[Path]:
+    """Run an optional per-speaker animator; command templates use {image}, {audio}, {output}."""
+    command_template = os.environ.get("AVATAR_ANIMATION_COMMAND", "").strip()
+    segments = item.get("dialogue_segments") or []
+    if not segments:
+        return None
+    if not command_template:
+        print("[Avatar] No AVATAR_ANIMATION_COMMAND configured; using Wan video.", flush=True)
+        return None
+
+    width, height = resolve_dimensions(aspect_ratio)
+    try:
+        command_parts = shlex.split(command_template)
+    except ValueError as exc:
+        print(f"[Avatar] Invalid animation command ({exc}); using Wan fallback.", flush=True)
+        return None
+    required = ("{image}", "{audio}", "{output}")
+    if not all(token in command_template for token in required):
+        print("[Avatar] Hook requires {image}, {audio}, and {output} placeholders; using Wan fallback.", flush=True)
+        return None
+
+    normalized_clips: List[Path] = []
+    for index, segment in enumerate(segments, start=1):
+        image_path = Path(segment.get("avatar_image_path") or "").expanduser()
+        if not image_path.is_file() and segment.get("avatar_image_url"):
+            image_path = download_avatar_image(
+                str(segment["avatar_image_url"]),
+                TEMP_DIR / f"scene_{item['scene_index']}_avatar_{index}.image",
+            ) or image_path
+        if not image_path.is_file():
+            print(f"[Avatar] No avatar image for scene {item['scene_index']}; using Wan fallback.", flush=True)
+            return None
+        resolved_image = image_path.resolve()
+        allowed_roots = [Path("/kaggle/input").resolve(), WORK_DIR.resolve()]
+        if not any(resolved_image.is_relative_to(root) for root in allowed_roots):
+            print("[Avatar] Ignoring avatar image outside Kaggle input/output directories.", flush=True)
+            return None
+
+        generated = TEMP_DIR / f"scene_{item['scene_index']}_avatar_{index}.mp4"
+        replacements = {
+            "{image}": str(resolved_image),
+            "{audio}": segment["audio_path"],
+            "{output}": str(generated),
+            "{character_id}": segment.get("character_id", ""),
+            "{character_name}": segment.get("character_name", ""),
+            "{emotion}": segment.get("emotion", "neutral"),
+            "{scene_index}": str(item["scene_index"]),
+        }
+        command = []
+        for arg in command_parts:
+            for key, value in replacements.items():
+                arg = arg.replace(key, value)
+            command.append(arg)
+        try:
+            subprocess.run(command, check=True, timeout=600, capture_output=True, text=True)
+            if not generated.is_file() or generated.stat().st_size == 0:
+                raise RuntimeError("animation command produced no video")
+            normalized = TEMP_DIR / f"scene_{item['scene_index']}_avatar_{index}_normalized.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", str(generated), "-t", f"{segment['duration_sec']:.3f}",
+                    "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,fps=16",
+                    "-an", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    str(normalized),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            normalized_clips.append(normalized)
+        except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+            print(f"[Avatar] Animation hook failed for scene {item['scene_index']}: {exc}; using Wan fallback.", flush=True)
+            return None
+
+    concat_file = TEMP_DIR / f"scene_{item['scene_index']}_avatar_concat.txt"
+    concat_file.write_text(
+        "".join(f"file '{clip.as_posix()}'\n" for clip in normalized_clips),
+        encoding="utf-8",
+    )
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-an", str(output_path)],
+            check=True,
+            capture_output=True,
+        )
+        return output_path
+    except subprocess.SubprocessError as exc:
+        print(f"[Avatar] Could not stitch avatar clips: {exc}; using Wan fallback.", flush=True)
+        return None
+
+
+def download_avatar_image(image_url: str, destination: Path) -> Optional[Path]:
+    parsed = urllib.parse.urlparse(image_url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        print("[Avatar] Avatar image URL must be HTTPS; using Wan fallback.", flush=True)
+        return None
+    try:
+        addresses = {
+            entry[4][0]
+            for entry in socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+        }
+        if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses):
+            raise ValueError("avatar host resolves to a non-public address")
+
+        import requests
+
+        with requests.get(
+            image_url,
+            stream=True,
+            timeout=(10, 30),
+            allow_redirects=False,
+        ) as response:
+            response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+            extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+            if content_type not in extensions:
+                raise ValueError("avatar URL did not return JPEG, PNG, or WebP content")
+            destination = destination.with_suffix(extensions[content_type])
+            total_bytes = 0
+            with destination.open("wb") as image_file:
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > 20 * 1024 * 1024:
+                        raise ValueError("avatar image exceeds the 20 MB limit")
+                    image_file.write(chunk)
+        return destination if total_bytes else None
+    except Exception as exc:
+        print(f"[Avatar] Could not download avatar image ({exc}); using Wan fallback.", flush=True)
+        return None
 
 
 def render_worker_shard(
@@ -451,15 +733,10 @@ def render_worker_shard(
         print(f"[GPU {gpu_index}] No scenes assigned to this shard. Exiting.", flush=True)
         return
 
-    width, height = resolve_dimensions(aspect_ratio)
-    ref_img = None
+    ref_img_source = None
     if use_ref_image and REF_IMAGE_PATH.exists():
         try:
-            ref_img = load_image(str(REF_IMAGE_PATH)).resize((width, height))
-            print(
-                f"[GPU {gpu_index}] Loaded optional reference frame from {REF_IMAGE_PATH} ({width}x{height}).",
-                flush=True,
-            )
+            ref_img_source = load_image(str(REF_IMAGE_PATH))
         except Exception as exc:
             print(f"[GPU {gpu_index}] Warning: could not load ref_image.jpg ({exc}); falling back to T2V.", flush=True)
 
@@ -494,6 +771,8 @@ def render_worker_shard(
 
     for item in shard_items:
         scene_idx = int(item["scene_index"])
+        width, height = resolve_dimensions(item.get("aspect_ratio", aspect_ratio))
+        ref_img = ref_img_source.resize((width, height)) if ref_img_source is not None else None
         visual_prompt = item["visual_prompt"]
         if ref_img is not None:
             visual_prompt = f"Consistent with reference character and lighting frame, {visual_prompt}"
@@ -1301,16 +1580,203 @@ def perform_direct_meta_reels_upload(
     return " | ".join(statuses) if statuses else "SKIPPED"
 
 
-def run_orchestrator() -> None:
+def supabase_credentials() -> Tuple[str, str]:
+    base_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    service_key = load_kaggle_secret("SUPABASE_SERVICE_ROLE_KEY")
+    return base_url, service_key
+
+
+def claim_next_render_job(worker_id: str) -> Optional[Dict[str, Any]]:
+    worker_id = worker_id.strip()
+    if not worker_id or len(worker_id) > 128:
+        raise ValueError("A worker_id between 1 and 128 characters is required.")
+    base_url, service_key = supabase_credentials()
+    if not base_url.startswith("https://") or not service_key:
+        raise RuntimeError("Queue claiming requires an HTTPS SUPABASE_URL and service-role key.")
+
+    import requests
+
+    response = requests.post(
+        f"{base_url}/rest/v1/rpc/claim_next_render_job",
+        headers={
+            "apikey": service_key,
+            "Authorization": f"Bearer {service_key}",
+            "Content-Type": "application/json",
+        },
+        json={"worker_id": worker_id},
+        timeout=60,
+    )
+    response.raise_for_status()
+    result = response.json()
+    row = result[0] if isinstance(result, list) and result else result
+    if not row:
+        return None
+    if not isinstance(row, dict):
+        raise RuntimeError("Supabase returned an invalid claimed render job.")
+
+    script = row.get("script_json")
+    if isinstance(script, str):
+        script = json.loads(script)
+    if not isinstance(script, dict):
+        raise RuntimeError("Claimed render job has invalid script_json.")
+    job_id = str(row.get("id") or "").strip()
+    user_id = str(row.get("user_id") or "").strip()
+    aspect_ratio = str(row.get("aspect_ratio") or script.get("aspect_ratio") or "").strip()
+    if not job_id or not user_id or aspect_ratio not in ASPECT_RATIOS:
+        raise RuntimeError("Claimed render job is missing its ID, owner, or valid aspect ratio.")
+
+    payload = dict(script)
+    payload.update(
+        {
+            "render_job_id": job_id,
+            "user_id": user_id,
+            "aspect_ratio": aspect_ratio,
+            "worker_id": worker_id,
+        }
+    )
+    return payload
+
+
+def update_render_job_status(
+    payload: Dict[str, Any],
+    status: str,
+    **fields: Any,
+) -> bool:
+    base_url, service_key = supabase_credentials()
+    user_id = str(payload.get("user_id") or "").strip()
+    job_id = str(payload.get("render_job_id") or payload.get("job_id") or "").strip()
+    kaggle_job_id = str(payload.get("kaggle_job_id") or "").strip()
+    if not base_url or not service_key or not user_id or not (job_id or kaggle_job_id):
+        return False
+
+    import requests
+
+    params = {"user_id": f"eq.{user_id}"}
+    if payload.get("render_job_id") or payload.get("job_id"):
+        params["id"] = f"eq.{job_id}"
+    else:
+        params["kaggle_job_id"] = f"eq.{kaggle_job_id}"
+    response = requests.patch(
+        f"{base_url}/rest/v1/render_jobs",
+        params=params,
+        headers={
+            "apikey": service_key,
+            "Authorization": f"Bearer {service_key}",
+            "Prefer": "return=representation",
+            "Content-Type": "application/json",
+        },
+        json={"status": status, "updated_at": datetime.now(timezone.utc).isoformat(), **fields},
+        timeout=60,
+    )
+    response.raise_for_status()
+    if not response.json():
+        raise RuntimeError("Supabase render_jobs update matched no user-owned job.")
+    return True
+
+
+def run_render_queue_worker(worker_id: str, poll_interval: float = 15.0) -> None:
+    worker_id = worker_id.strip()
+    if not worker_id or len(worker_id) > 128:
+        raise ValueError("A unique worker_id between 1 and 128 characters is required.")
+    poll_interval = max(1.0, min(300.0, poll_interval))
+    ensure_dependencies()
+    print(f"[Queue] Worker {worker_id} polling Supabase for render jobs.", flush=True)
+    while True:
+        try:
+            payload = claim_next_render_job(worker_id)
+        except KeyboardInterrupt:
+            raise
+        except Exception as exc:
+            print(f"[Queue] Claim failed: {mask_secrets(str(exc), [load_kaggle_secret('SUPABASE_SERVICE_ROLE_KEY')])}", flush=True)
+            time.sleep(poll_interval)
+            continue
+
+        if payload is None:
+            time.sleep(poll_interval)
+            continue
+
+        job_id = str(payload["render_job_id"])
+        print(f"[Queue] Claimed render job {job_id}.", flush=True)
+        try:
+            run_orchestrator(payload)
+        except Exception as exc:
+            error_log = mask_secrets(str(exc), [load_kaggle_secret("SUPABASE_SERVICE_ROLE_KEY")])[:8000]
+            print(f"[Queue] Render job {job_id} failed: {error_log}", flush=True)
+            try:
+                update_render_job_status(payload, "failed", error_log=error_log)
+            except Exception as status_exc:
+                print(f"[Supabase] Could not mark job {job_id} failed: {status_exc}", flush=True)
+
+
+def upload_render_artifacts(
+    payload: Dict[str, Any],
+    video_path: Path,
+    thumbnail_path: Optional[Path],
+) -> Tuple[str, str]:
+    base_url, service_key = supabase_credentials()
+    user_id = str(payload.get("user_id") or "").strip()
+    job_id = str(payload.get("render_job_id") or payload.get("job_id") or "").strip()
+    if not base_url or not service_key or not user_id or not job_id:
+        raise RuntimeError(
+            "Supabase upload requires SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, user_id, and render_job_id."
+        )
+    parsed_base = urllib.parse.urlparse(base_url)
+    if parsed_base.scheme != "https" or not parsed_base.netloc:
+        raise RuntimeError("SUPABASE_URL must be a public HTTPS URL for video publishing.")
+    if thumbnail_path is None or not thumbnail_path.is_file():
+        raise RuntimeError("A generated thumbnail is required for Supabase render uploads.")
+
+    import requests
+
+    safe_user = re.sub(r"[^A-Za-z0-9_-]", "_", user_id)
+    safe_job = re.sub(r"[^A-Za-z0-9_-]", "_", job_id)
+
+    def upload(path: Path, content_type: str) -> str:
+        object_name = f"{safe_user}/{safe_job}/{path.name}"
+        encoded_object = urllib.parse.quote(object_name, safe="/")
+        with path.open("rb") as media_file:
+            response = requests.post(
+                f"{base_url}/storage/v1/object/rendered-videos/{encoded_object}",
+                data=media_file,
+                headers={
+                    "apikey": service_key,
+                    "Authorization": f"Bearer {service_key}",
+                    "Content-Type": content_type,
+                    "x-upsert": "true",
+                },
+                timeout=(60, 1800),
+            )
+        response.raise_for_status()
+        return f"{base_url}/storage/v1/object/public/rendered-videos/{encoded_object}"
+
+    video_url = upload(video_path, "video/mp4")
+    thumbnail_url = upload(thumbnail_path, "image/jpeg")
+    return video_url, thumbnail_url
+
+
+def run_orchestrator(script_payload: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
     ensure_dependencies()
     import torch
 
-    if not INPUT_JSON_PATH.exists():
-        raise FileNotFoundError(f"Storyboard input not found at {INPUT_JSON_PATH}")
+    if script_payload is None:
+        if not INPUT_JSON_PATH.exists():
+            raise FileNotFoundError(f"Storyboard input not found at {INPUT_JSON_PATH}")
+        payload = json.loads(INPUT_JSON_PATH.read_text(encoding="utf-8"))
+    else:
+        payload = script_payload
+    script_json = payload.get("script_json")
+    if isinstance(script_json, str):
+        script_json = json.loads(script_json)
+    if isinstance(script_json, dict):
+        payload = {**payload, **script_json}
 
-    payload = json.loads(INPUT_JSON_PATH.read_text(encoding="utf-8"))
     title = payload.get("title", "OmniAI Video")
-    aspect_ratio = payload.get("aspect_ratio", "9:16")
+    scenes = payload.get("scenes", [])
+    if not isinstance(scenes, list) or not scenes:
+        raise ValueError("Script must include a non-empty 'scenes' array.")
+    aspect_ratio = payload.get("aspect_ratio") or scenes[0].get("aspect_ratio", "9:16")
+    if aspect_ratio not in ASPECT_RATIOS:
+        raise ValueError("aspect_ratio must be '16:9' or '9:16'.")
     voice = payload.get("voice", "English Male")
     burn_subtitles = bool(payload.get("burn_subtitles", True))
     watermark_text = str(payload.get("watermark_text", "") or "")
@@ -1333,9 +1799,23 @@ def run_orchestrator() -> None:
         tag_str = " ".join(str(t) for t in tags if str(t).strip())
         telegram_caption = f"{viral_title}\n{tag_str}".strip()
 
-    scenes = payload.get("scenes", [])
-    if not scenes:
-        raise ValueError("scenes.json contains an empty 'scenes' array.")
+    character_profiles_raw = payload.get("character_profiles") or payload.get("characters") or []
+    if isinstance(character_profiles_raw, dict):
+        character_profiles = {
+            str(profile_id): profile
+            for profile_id, profile in character_profiles_raw.items()
+            if isinstance(profile, dict)
+        }
+    elif isinstance(character_profiles_raw, list):
+        character_profiles = {
+            str(profile.get("character_id") or profile.get("id")): profile
+            for profile in character_profiles_raw
+            if isinstance(profile, dict) and (profile.get("character_id") or profile.get("id"))
+        }
+    else:
+        raise ValueError("'character_profiles' must be an object or array.")
+
+    update_render_job_status(payload, "rendering", error_log="")
 
     if TEMP_DIR.exists():
         shutil.rmtree(TEMP_DIR)
@@ -1351,12 +1831,20 @@ def run_orchestrator() -> None:
     # Step 1: Generate Edge-TTS voiceovers & synchronized SRT files for every scene
     prepared_scenes: List[Dict[str, Any]] = []
     for idx, scene in enumerate(scenes, start=1):
+        if not isinstance(scene, dict):
+            raise ValueError(f"Scene {idx} must be a JSON object.")
+        scene_aspect_ratio = scene.get("aspect_ratio", aspect_ratio)
+        if scene_aspect_ratio not in ASPECT_RATIOS:
+            raise ValueError(f"Scene {idx} aspect_ratio must be '16:9' or '9:16'.")
         narration = str(scene.get("narration", "") or "")
-        dialogue = normalize_dialogue_lines(scene.get("dialogue"), voice)
+        dialogue = normalize_scene_dialogue(scene, voice, character_profiles)
+        dialogue_segments: List[Dict[str, Any]] = []
         speech_text = " ".join(
             f"{line['character_name']}: {line['text']}" for line in dialogue
         ) if dialogue else narration
-        visual_prompt = scene.get("visual_prompt", scene.get("prompt", ""))
+        visual_prompt = str(scene.get("visual_prompt", scene.get("prompt", "")) or "")
+        if not visual_prompt:
+            visual_prompt = "Cinematic animated scene, expressive character performance."
         audio_path = TEMP_DIR / f"scene_{idx}.mp3"
         srt_path = TEMP_DIR / f"scene_{idx}.srt"
         raw_video_path = TEMP_DIR / f"scene_{idx}_raw.mp4"
@@ -1368,21 +1856,31 @@ def run_orchestrator() -> None:
                     audio_path,
                     srt_path,
                     speed_factor=speed_factor,
+                    segments_out=dialogue_segments,
                 )
             )
         else:
             duration = run_async(
-                synthesize_voice_and_srt(narration, voice, audio_path, srt_path, speed_factor=speed_factor)
+                synthesize_voice_and_srt(
+                    narration,
+                    str(scene.get("voice_id") or voice),
+                    audio_path,
+                    srt_path,
+                    speed_factor=speed_factor,
+                    emotion=str(scene.get("emotion") or "neutral"),
+                )
             )
         prepared_scenes.append(
             {
                 "scene_index": idx,
                 "visual_prompt": visual_prompt,
+                "aspect_ratio": scene_aspect_ratio,
                 "narration": speech_text,
                 "duration_sec": duration,
                 "audio_path": str(audio_path),
                 "srt_path": str(srt_path),
                 "raw_video_path": str(raw_video_path),
+                "dialogue_segments": dialogue_segments,
             }
         )
         print(
@@ -1435,6 +1933,14 @@ def run_orchestrator() -> None:
     final_scene_mp4s: List[Path] = []
     for item in prepared_scenes:
         idx = item["scene_index"]
+        avatar_video = render_avatar_animation(
+            item,
+            TEMP_DIR / f"scene_{idx}_avatar.mp4",
+            item["aspect_ratio"],
+        )
+        if avatar_video is not None:
+            item["raw_video_path"] = str(avatar_video)
+            print(f"[Avatar] Lip-synced animation ready for scene_{idx}.", flush=True)
         out_mp4 = WORK_DIR / f"scene_{idx}.mp4"
         mux_scene_with_audio_and_subtitles(
             raw_video=Path(item["raw_video_path"]),
@@ -1455,6 +1961,19 @@ def run_orchestrator() -> None:
     final_video = WORK_DIR / "final_video.mp4"
     concatenate_scenes(final_scene_mp4s, final_video, seamless_loop=seamless_loop)
     generated_thumb = extract_video_thumbnail(final_video, WORK_DIR / "thumb.jpg")
+
+    base_url, service_key = supabase_credentials()
+    video_url = ""
+    thumbnail_url = ""
+    if base_url or service_key:
+        update_render_job_status(payload, "uploading")
+        video_url, thumbnail_url = upload_render_artifacts(payload, final_video, generated_thumb)
+        public_video_url = video_url
+    elif direct_fb_ig_upload and not public_video_url:
+        raise RuntimeError(
+            "Instagram Reels publishing requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY "
+            "to publish the rendered video to the rendered-videos bucket."
+        )
 
     # Step 5: Optional v5.3 Direct Kaggle -> YouTube Data API v3 Resumable Upload
     youtube_upload_status = "DISABLED"
@@ -1512,6 +2031,8 @@ def run_orchestrator() -> None:
         "meta_reels_status": meta_reels_status,
         "final_video": final_video.name,
         "thumbnail_file": generated_thumb.name if generated_thumb else "",
+        "video_url": video_url or public_video_url,
+        "thumbnail_url": thumbnail_url,
         "scene_files": [p.name for p in final_scene_mp4s],
         "completed_at_epoch": int(time.time()),
     }
@@ -1520,8 +2041,55 @@ def run_orchestrator() -> None:
     )
     shutil.rmtree(TEMP_DIR, ignore_errors=True)
     print(
-        f"[Orchestrator] Render complete: {final_video} + {len(final_scene_mp4s)} scenes | youtube={youtube_upload_status} | meta={meta_reels_status} | telegram={telegram_upload_status}.",
+        f"[Orchestrator] Render complete: {final_video} + {len(final_scene_mp4s)} scenes | video_url={video_url or 'unpublished'} | youtube={youtube_upload_status} | meta={meta_reels_status} | telegram={telegram_upload_status}.",
         flush=True,
+    )
+    update_render_job_status(
+        payload,
+        "completed",
+        public_video_url=video_url or public_video_url or None,
+        thumbnail_url=thumbnail_url or None,
+        error_log="",
+    )
+    return {"video_url": video_url or public_video_url, "thumbnail_url": thumbnail_url}
+
+
+def create_fastapi_app() -> Any:
+    """Create an optional synchronous JSON render endpoint when FastAPI is installed."""
+    try:
+        from fastapi import FastAPI, HTTPException
+    except ImportError as exc:
+        raise RuntimeError("FastAPI is optional and is not installed in this Kaggle image.") from exc
+
+    app = FastAPI(title="OmniAI Video Worker")
+
+    @app.post("/render")
+    def render_script(payload: Dict[str, Any]) -> Dict[str, str]:
+        try:
+            return run_orchestrator(payload)
+        except Exception as exc:
+            try:
+                script = payload.get("script_json")
+                if isinstance(script, str):
+                    script = json.loads(script)
+                failed_payload = {**payload, **script} if isinstance(script, dict) else payload
+                update_render_job_status(failed_payload, "failed", error_log=str(exc)[:8000])
+            except Exception as status_exc:
+                print(f"[Supabase] Could not record failed render status: {status_exc}", flush=True)
+            raise HTTPException(status_code=500, detail="Render failed; check the render job error_log.") from exc
+
+    return app
+
+
+def run_fastapi_server() -> None:
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise RuntimeError("The optional FastAPI server requires an existing uvicorn installation.") from exc
+    uvicorn.run(
+        create_fastapi_app(),
+        host="127.0.0.1",
+        port=int(os.environ.get("PORT", "8000")),
     )
 
 
@@ -1532,9 +2100,24 @@ def main() -> None:
     parser.add_argument("--aspect-ratio", type=str, default="9:16", help="Target video aspect ratio")
     parser.add_argument("--negative-prompt", type=str, default="", help="Optional Character DNA negative prompt")
     parser.add_argument("--use-ref-image", action="store_true", help="Condition render with ref_image.jpg")
+    worker_mode = parser.add_mutually_exclusive_group()
+    worker_mode.add_argument("--serve", action="store_true", help="Serve the optional FastAPI POST /render endpoint")
+    worker_mode.add_argument("--poll-queue", action="store_true", help="Atomically claim and render Supabase jobs")
+    parser.add_argument(
+        "--worker-id",
+        default=os.environ.get("KAGGLE_WORKER_ID", ""),
+        help="Unique identifier across active Kaggle workers",
+    )
+    parser.add_argument("--poll-interval", type=float, default=15.0, help="Seconds between empty queue polls")
     args = parser.parse_args()
 
-    if args.worker_gpu is not None and args.shard_file is not None:
+    if args.serve:
+        run_fastapi_server()
+    elif args.poll_queue:
+        if not args.worker_id.strip():
+            parser.error("--poll-queue requires --worker-id or KAGGLE_WORKER_ID.")
+        run_render_queue_worker(args.worker_id, args.poll_interval)
+    elif args.worker_gpu is not None and args.shard_file is not None:
         render_worker_shard(
             args.worker_gpu,
             Path(args.shard_file),
@@ -1543,7 +2126,24 @@ def main() -> None:
             args.use_ref_image,
         )
     else:
-        run_orchestrator()
+        try:
+            run_orchestrator()
+        except Exception as exc:
+            try:
+                failed_payload = json.loads(INPUT_JSON_PATH.read_text(encoding="utf-8"))
+                script_json = failed_payload.get("script_json")
+                if isinstance(script_json, str):
+                    script_json = json.loads(script_json)
+                if isinstance(script_json, dict):
+                    failed_payload = {**failed_payload, **script_json}
+                update_render_job_status(
+                    failed_payload,
+                    "failed",
+                    error_log=str(exc)[:8000],
+                )
+            except Exception as status_exc:
+                print(f"[Supabase] Could not record failed render status: {status_exc}", flush=True)
+            raise
 
 
 if __name__ == "__main__":

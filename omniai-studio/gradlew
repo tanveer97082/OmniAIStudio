@@ -64,6 +64,13 @@
 #
 ##############################################################################
 
+# Keep the Gradle launcher on a Kotlin-compatible JDK when the workspace
+# currently exposes JDK 25 as JAVA_HOME.
+if [ -x /usr/local/sdkman/candidates/java/21.0.13.0+2-ms/bin/java ]; then
+    JAVA_HOME=/usr/local/sdkman/candidates/java/21.0.13.0+2-ms
+    export JAVA_HOME
+fi
+
 # Attempt to set APP_HOME
 
 # Resolve links: $0 may be a link

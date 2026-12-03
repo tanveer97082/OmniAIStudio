@@ -5,6 +5,13 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import com.omniai.studio.BuildConfig
 import com.omniai.studio.OmniAiApplication
 import com.omniai.studio.backup.BackupSelectionOptions
@@ -139,18 +146,25 @@ import com.omniai.studio.worker.UpdateCheckWorker
 import com.omniai.studio.worker.UpdateNotificationHelper
 import com.omniai.studio.youtube.ComplianceScanReport
 import com.omniai.studio.youtube.PolicyComplianceScanner
+import com.omniai.studio.update.AppUpdateManager
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -160,10 +174,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 data class MergeClipItem(
     val id: String,
@@ -204,6 +231,8 @@ data class VideoCompressionUiState(
     val lastStatus: String? = null
 )
 
+private const val TELEGRAM_AUTO_BACKUP_WORK = "omniai_telegram_encrypted_auto_backup"
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class OmniAiViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -214,6 +243,7 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
     private val memoryManager = app.conversationMemoryManager
     private val kaggleClient = app.kaggleClient
     private val githubOtaClient = app.githubOtaClient
+    private val appUpdateManager = AppUpdateManager(app, githubOtaClient)
     private val githubWorkerEditorClient = app.githubWorkerEditorClient
     private val hfModelExplorerClient = app.hfModelExplorerClient
     private val webhookNotifier = app.webhookNotifier
@@ -245,6 +275,22 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
     private val localLanWebServer = app.localLanWebServer
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    private val supabaseHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+    private val renderStatusPollers = ConcurrentHashMap<Long, Job>()
+    private val telegramBackupPreferences = app.getSharedPreferences("telegram_backup_schedule", Context.MODE_PRIVATE)
+    private val _telegramAutoBackupEnabled = MutableStateFlow(
+        telegramBackupPreferences.getBoolean("enabled", false)
+    )
+    val telegramAutoBackupEnabled: StateFlow<Boolean> = _telegramAutoBackupEnabled.asStateFlow()
+    private val _telegramAutoBackupIntervalDays = MutableStateFlow(
+        telegramBackupPreferences.getInt("interval_days", 1).coerceIn(1, 7)
+    )
+    val telegramAutoBackupIntervalDays: StateFlow<Int> = _telegramAutoBackupIntervalDays.asStateFlow()
 
     // v5.0 Resilience Engine StateFlows (LAN Web Studio, Device Health, Secret Scanner, Build Doctor, Compliance)
     val lanWebServerState: StateFlow<LanWebServerState> = localLanWebServer.state
@@ -309,6 +355,12 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _youTubeUploadStatus = MutableStateFlow("")
     val youTubeUploadStatus: StateFlow<String> = _youTubeUploadStatus.asStateFlow()
+
+    private val _isPublishingRender = MutableStateFlow(false)
+    val isPublishingRender: StateFlow<Boolean> = _isPublishingRender.asStateFlow()
+
+    private val _renderPublishStatus = MutableStateFlow("")
+    val renderPublishStatus: StateFlow<String> = _renderPublishStatus.asStateFlow()
 
     private val _youTubeComments = MutableStateFlow<List<YouTubeCommentItem>>(emptyList())
     val youTubeComments: StateFlow<List<YouTubeCommentItem>> = _youTubeComments.asStateFlow()
@@ -533,6 +585,9 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isStreamingChat = MutableStateFlow(false)
     val isStreamingChat: StateFlow<Boolean> = _isStreamingChat.asStateFlow()
+
+    private val _isCreatingChatVideo = MutableStateFlow(false)
+    val isCreatingChatVideo: StateFlow<Boolean> = _isCreatingChatVideo.asStateFlow()
 
     private val _failoverBanner = MutableStateFlow<String?>(null)
     val failoverBanner: StateFlow<String?> = _failoverBanner.asStateFlow()
@@ -907,6 +962,13 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
                 } finally {
                     _isRefreshingCloudStatus.value = false
                 }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(renderJobs, cloudSessionState) { jobs, session ->
+                if (session.isSignedIn) jobs else emptyList()
+            }.collect { jobs ->
+                jobs.forEach(::startRenderStatusPolling)
             }
         }
     }
@@ -1840,6 +1902,382 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
             leftJob.join()
             rightJob.join()
             _isArenaStreaming.value = false
+        }
+    }
+
+    fun generateVideoFromChatPrompt(prompt: String, aspectRatio: String = "9:16") {
+        val trimmed = prompt.trim()
+        if (trimmed.isBlank() || _isCreatingChatVideo.value) return
+        if (_isIncognitoMode.value) {
+            postToast("Turn off Incognito mode before saving a render to Supabase.")
+            return
+        }
+        val session = cloudSessionState.value
+        if (!session.isSignedIn || session.userId.isBlank()) {
+            postToast("Sign in to Supabase before creating a cloud-linked render.")
+            return
+        }
+        if (aspectRatio !in setOf("16:9", "9:16")) {
+            postToast("Choose a 16:9 or 9:16 video aspect ratio.")
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _isCreatingChatVideo.value = true
+            var remoteJobId = ""
+            try {
+                val systemPrompt = """
+                    Create a production-ready, multi-character animated video script.
+                    Return ONLY JSON with title, aspect_ratio, and scenes[].
+                    Each scene must include visual_prompt, duration_sec (2-15), aspect_ratio,
+                    and dialogue[]; every dialogue item must include character_id, character_name,
+                    voice_id, emotion, and dialogue. Use at least two distinct character IDs across
+                    the script, keep character IDs and voices consistent, and do not use markdown.
+                    Requested output aspect ratio: $aspectRatio.
+                """.trimIndent()
+                val (raw, _) = aiClient.completeSinglePrompt(
+                    systemPrompt,
+                    "Create the video script from this chat/OCR prompt:\n$trimmed"
+                )
+                val script = normalizeChatVideoScript(raw, aspectRatio)
+                val userId = session.userId
+                remoteJobId = insertSupabaseRenderJob(
+                    userId = userId,
+                    scriptJson = script,
+                    aspectRatio = script["aspect_ratio"]!!.jsonPrimitive.content
+                )
+                val payloadJson = buildKaggleRenderPayload(script, userId, remoteJobId)
+                val title = script["title"]?.jsonPrimitive?.contentOrNull ?: "OmniAI Video"
+                val social = SocialMetadata(
+                    viralTitle = title,
+                    caption = "Created from OmniAI Studio chat.",
+                    hashtags = listOf("#OmniAI", "#AIVideo", "#Shorts")
+                )
+                val localJobId = db.renderJobDao().insert(
+                    RenderJobEntity(
+                        storyboardId = 0L,
+                        nicheId = activeNicheId.value,
+                        title = title,
+                        scenesPayloadJson = payloadJson,
+                        downloadIndividualScenes = false,
+                        status = "QUEUED",
+                        statusMessage = "Queued from Chat for Kaggle GPU render.",
+                        socialMetadataJson = json.encodeToString(social),
+                        accountLabel = vault.getActiveKaggleAccount()?.label ?: "Primary"
+                    )
+                )
+                RenderQueueForegroundService.enqueueStart(app)
+                postToast("Queued '$title' for Kaggle GPU rendering.")
+                db.renderJobDao().getJobById(localJobId)?.let(::startRenderStatusPolling)
+            } catch (ex: Exception) {
+                if (remoteJobId.isNotBlank()) {
+                    runCatching {
+                        supabaseRest(
+                            method = "PATCH",
+                            path = "/rest/v1/render_jobs?id=eq.$remoteJobId",
+                            body = buildJsonObject {
+                                put("status", "failed")
+                                put("error_log", "Android could not queue render: ${ex.message}".take(2_000))
+                            }
+                        )
+                    }
+                }
+                postToast("Chat-to-video failed: ${ex.message}")
+            } finally {
+                _isCreatingChatVideo.value = false
+            }
+        }
+    }
+
+    private fun normalizeChatVideoScript(raw: String, requestedAspectRatio: String): JsonObject {
+        val firstBrace = raw.indexOf('{')
+        val lastBrace = raw.lastIndexOf('}')
+        require(firstBrace >= 0 && lastBrace > firstBrace) { "AI did not return a JSON video script." }
+        val parsed = json.parseToJsonElement(raw.substring(firstBrace, lastBrace + 1)).jsonObject
+        val source = parsed["script"]?.jsonObject ?: parsed
+        val aspectRatio = source["aspect_ratio"]?.jsonPrimitive?.contentOrNull
+            ?: requestedAspectRatio
+        require(aspectRatio in setOf("16:9", "9:16")) { "AI script aspect_ratio must be 16:9 or 9:16." }
+        val sourceScenes = source["scenes"] as? JsonArray
+            ?: throw IllegalArgumentException("AI script must contain a scenes array.")
+        require(sourceScenes.isNotEmpty()) { "AI script contains no scenes." }
+
+        val characterIds = mutableSetOf<String>()
+        val normalizedScenes = buildJsonArray {
+            sourceScenes.forEachIndexed { index, element ->
+                val scene = element.jsonObject
+                val visualPrompt = scene["visual_prompt"]?.jsonPrimitive?.contentOrNull
+                    ?: scene["visualPrompt"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                require(visualPrompt.isNotBlank()) { "Scene ${index + 1} is missing visual_prompt." }
+                val duration = scene["duration_sec"]?.jsonPrimitive?.intOrNull
+                    ?: scene["durationSec"]?.jsonPrimitive?.intOrNull
+                    ?: 5
+                val sceneRatio = scene["aspect_ratio"]?.jsonPrimitive?.contentOrNull ?: aspectRatio
+                require(sceneRatio in setOf("16:9", "9:16")) {
+                    "Scene ${index + 1} aspect_ratio must be 16:9 or 9:16."
+                }
+                val lines = scene["dialogue"] as? JsonArray
+                    ?: throw IllegalArgumentException("Scene ${index + 1} dialogue must be an array.")
+                require(lines.isNotEmpty()) { "Scene ${index + 1} has no dialogue." }
+                val normalizedLines = buildJsonArray {
+                    lines.forEach { lineElement ->
+                        val line = lineElement.jsonObject
+                        val characterId = line["character_id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                        val characterName = line["character_name"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                        val voiceId = line["voice_id"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                        val dialogue = line["dialogue"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                        require(characterId.isNotBlank() && characterName.isNotBlank()) {
+                            "Every dialogue line needs character_id and character_name."
+                        }
+                        require(voiceId.isNotBlank() && dialogue.isNotBlank()) {
+                            "Every dialogue line needs voice_id and dialogue."
+                        }
+                        characterIds += characterId
+                        add(buildJsonObject {
+                            line.forEach { (key, value) -> put(key, value) }
+                            put("character_id", characterId)
+                            put("character_name", characterName)
+                            put("voice_id", voiceId)
+                            put("emotion", line["emotion"]?.jsonPrimitive?.contentOrNull ?: "neutral")
+                            put("dialogue", dialogue)
+                        })
+                    }
+                }
+                val narration = normalizedLines.joinToString(" ") {
+                    it.jsonObject["dialogue"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                }
+                add(buildJsonObject {
+                    scene.forEach { (key, value) -> put(key, value) }
+                    put("sceneIndex", index + 1)
+                    put("visualPrompt", visualPrompt)
+                    put("visual_prompt", visualPrompt)
+                    put("narration", narration)
+                    put("durationSec", duration.coerceIn(2, 15))
+                    put("duration_sec", duration.coerceIn(2, 15))
+                    put("aspect_ratio", sceneRatio)
+                    put("dialogue", normalizedLines)
+                })
+            }
+        }
+        require(characterIds.size >= 2) { "Script must include at least two distinct characters." }
+
+        return buildJsonObject {
+            source.forEach { (key, value) -> if (key != "scenes") put(key, value) }
+            put("title", source["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "OmniAI Video" })
+            put("aspect_ratio", aspectRatio)
+            put("scenes", normalizedScenes)
+        }
+    }
+
+    private fun buildKaggleRenderPayload(script: JsonObject, userId: String, renderJobId: String): String {
+        val scenes = script["scenes"]!!.jsonArray
+        val storyboardScenes = scenes.mapIndexed { index, element ->
+            val scene = element.jsonObject
+            StoryboardScene(
+                sceneIndex = index + 1,
+                visualPrompt = scene["visual_prompt"]!!.jsonPrimitive.content,
+                narration = scene["narration"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                durationSec = scene["duration_sec"]?.jsonPrimitive?.intOrNull ?: 5
+            )
+        }
+        val ratio = script["aspect_ratio"]!!.jsonPrimitive.content
+        val payload = StoryboardPayload(
+            title = script["title"]?.jsonPrimitive?.contentOrNull ?: "OmniAI Video",
+            aspectRatio = ratio,
+            voice = "English Male",
+            burnSubtitles = true,
+            scenes = storyboardScenes,
+            negativePrompt = "",
+            watermarkText = "",
+            bgmUrl = "",
+            speedFactor = 1.0f,
+            useRefImage = false,
+            seamlessLoop = false,
+            socialMetadata = SocialMetadata(
+                viralTitle = script["title"]?.jsonPrimitive?.contentOrNull ?: "OmniAI Video",
+                caption = "Created from OmniAI Studio chat.",
+                hashtags = listOf("#OmniAI", "#AIVideo", "#Shorts")
+            ),
+            directTelegramUpload = false,
+            uploadIndividualScenes = false,
+            telegramCaption = "",
+            skipPhoneDownload = false,
+            directYoutubeUpload = false,
+            youtubeMetadata = null,
+            directFbIgUpload = false
+        )
+        val base = json.parseToJsonElement(json.encodeToString(payload)).jsonObject
+        return buildJsonObject {
+            base.forEach { (key, value) -> put(key, value) }
+            put("aspect_ratio", ratio)
+            put("user_id", userId)
+            put("render_job_id", renderJobId)
+            put("scenes", buildJsonArray {
+                scenes.forEachIndexed { index, element ->
+                    val scene = element.jsonObject
+                    val legacy = base["scenes"]!!.jsonArray[index].jsonObject
+                    add(buildJsonObject {
+                        legacy.forEach { (key, value) -> put(key, value) }
+                        scene.forEach { (key, value) -> put(key, value) }
+                    })
+                }
+            })
+        }.toString()
+    }
+
+    private suspend fun insertSupabaseRenderJob(
+        userId: String,
+        scriptJson: JsonObject,
+        aspectRatio: String
+    ): String {
+        val response = supabaseRest(
+            method = "POST",
+            path = "/rest/v1/render_jobs?select=id",
+            body = buildJsonObject {
+                put("user_id", userId)
+                put("script_json", scriptJson)
+                put("aspect_ratio", aspectRatio)
+                put("status", "queued")
+            },
+            prefer = "return=representation"
+        )
+        return json.parseToJsonElement(response).jsonArray.firstOrNull()
+            ?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Supabase did not return a render job ID.")
+    }
+
+    private suspend fun supabaseRest(
+        method: String,
+        path: String,
+        body: JsonElement? = null,
+        prefer: String? = null
+    ): String {
+        val baseUrl = supabaseAuthManager.normalizedBaseUrl()
+        val anonKey = vault.supabaseAnonKey.trim()
+        require(baseUrl.startsWith("https://") && anonKey.isNotBlank()) {
+            "Supabase is not configured for authenticated render/publish workflows."
+        }
+        val token = supabaseAuthManager.ensureValidAccessToken().getOrElse { throw it }
+        val requestBuilder = Request.Builder()
+            .url("$baseUrl$path")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+        if (prefer != null) requestBuilder.header("Prefer", prefer)
+        val request = when (method.uppercase()) {
+            "GET" -> requestBuilder.get().build()
+            "POST" -> requestBuilder
+                .header("Content-Type", "application/json")
+                .post((body ?: JsonNull).toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            "PATCH" -> requestBuilder
+                .header("Content-Type", "application/json")
+                .patch((body ?: JsonNull).toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            else -> throw IllegalArgumentException("Unsupported Supabase REST method: $method")
+        }
+        return supabaseHttpClient.newCall(request).execute().use { response ->
+            val responseBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Supabase request failed (HTTP ${response.code}): ${responseBody.take(240)}")
+            }
+            responseBody
+        }
+    }
+
+    fun publicVideoUrlForRenderJob(job: RenderJobEntity): String =
+        runCatching {
+            json.parseToJsonElement(job.scenesPayloadJson).jsonObject["public_video_url"]
+                ?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("")
+
+    fun hasCloudRenderJob(job: RenderJobEntity): Boolean = remoteRenderJobId(job).isNotBlank()
+
+    fun workerStatusForRenderJob(job: RenderJobEntity): String =
+        runCatching {
+            json.parseToJsonElement(job.scenesPayloadJson).jsonObject["worker_status"]
+                ?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("")
+
+    private fun remoteRenderJobId(job: RenderJobEntity): String =
+        runCatching {
+            json.parseToJsonElement(job.scenesPayloadJson).jsonObject["render_job_id"]
+                ?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("")
+
+    private fun remoteRenderUserId(job: RenderJobEntity): String =
+        runCatching {
+            json.parseToJsonElement(job.scenesPayloadJson).jsonObject["user_id"]
+                ?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("")
+
+    private fun startRenderStatusPolling(job: RenderJobEntity) {
+        val remoteId = remoteRenderJobId(job)
+        val ownerId = remoteRenderUserId(job)
+        if (remoteId.isBlank() || ownerId.isBlank() || publicVideoUrlForRenderJob(job).isNotBlank()) return
+        if (renderStatusPollers[job.id]?.isActive == true) return
+
+        renderStatusPollers[job.id] = viewModelScope.launch(Dispatchers.IO) {
+            var lastError = ""
+            try {
+                repeat(240) {
+                    val localJob = db.renderJobDao().getJobById(job.id) ?: return@launch
+                    if (cloudSessionState.value.userId != ownerId) {
+                        delay(15_000L)
+                        return@repeat
+                    }
+                    if (localJob.status == "FAILED") {
+                        runCatching {
+                            supabaseRest(
+                                method = "PATCH",
+                                path = "/rest/v1/render_jobs?id=eq.$remoteId&user_id=eq.$ownerId",
+                                body = buildJsonObject {
+                                    put("status", "failed")
+                                    put("error_log", localJob.statusMessage.take(2_000))
+                                }
+                            )
+                        }
+                        return@launch
+                    }
+                    try {
+                        val rows = json.parseToJsonElement(
+                            supabaseRest(
+                                method = "GET",
+                                path = "/rest/v1/render_jobs?id=eq.$remoteId&user_id=eq.$ownerId&select=status,public_video_url,thumbnail_url,error_log"
+                            )
+                        ).jsonArray
+                        val row = rows.firstOrNull()?.jsonObject
+                            ?: throw IllegalStateException("Supabase render job is not visible to this account.")
+                        val status = row["status"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val videoUrl = row["public_video_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val thumbnailUrl = row["thumbnail_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val errorLog = row["error_log"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val latestPayload = json.parseToJsonElement(localJob.scenesPayloadJson).jsonObject
+                        val updatedPayload = buildJsonObject {
+                            latestPayload.forEach { (key, value) -> put(key, value) }
+                            put("worker_status", status)
+                            put("public_video_url", videoUrl)
+                            put("thumbnail_url", thumbnailUrl)
+                            put("worker_error", errorLog)
+                        }.toString()
+                        if (updatedPayload != localJob.scenesPayloadJson) {
+                            db.renderJobDao().updatePayload(job.id, updatedPayload)
+                        }
+                        lastError = ""
+                        if (status == "failed" || (status == "completed" && videoUrl.isNotBlank())) return@launch
+                    } catch (ex: Exception) {
+                        val message = ex.message.orEmpty()
+                        if (message.isNotBlank() && message != lastError) {
+                            postToast("Render status sync retrying: $message")
+                            lastError = message
+                        }
+                    }
+                    delay(15_000L)
+                }
+            } finally {
+                renderStatusPollers.remove(job.id)
+            }
         }
     }
 
@@ -3068,15 +3506,16 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
         )
         viewModelScope.launch {
             try {
-                val (owner, repo) = GitHubOtaClient.splitRepository(settingsRepo.current.otaGithubRepo)
-                val release = githubOtaClient.checkLatestRelease(owner, repo, vault.githubToken)
-                val newer = GitHubOtaClient.isRemoteNewer(BuildConfig.VERSION_NAME, release.tagName)
+                val release = appUpdateManager.checkLatestRelease()
+                val newer = appUpdateManager.isNewerThanInstalled(release)
                 val skipped = silent &&
                     OtaUpdatePreferences.skippedUpdateTag(app) == release.tagName
+                val cachedApk = appUpdateManager.cachedApk(release.apkAsset)
                 _otaState.value = _otaState.value.copy(
                     isChecking = false,
                     latestRelease = release,
                     updateAvailable = newer && !skipped,
+                    downloadedApkFile = cachedApk,
                     message = if (skipped) {
                         "Update ${release.tagName} was skipped."
                     } else if (newer) {
@@ -3103,10 +3542,10 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
 
     fun downloadLatestOtaApk(onApkReady: (File) -> Unit = {}) {
         val release = _otaState.value.latestRelease ?: return
-        val apkAsset = release.apkAsset
+        val apkAsset = release.apkAsset?.takeIf(appUpdateManager::isDownloadableAsset)
         if (apkAsset == null) {
             _otaState.value = _otaState.value.copy(
-                message = "No APK asset is attached to release ${release.tagName}."
+                message = "No trusted APK asset is attached to release ${release.tagName}."
             )
             return
         }
@@ -3117,7 +3556,7 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
                 message = "Downloading ${apkAsset.name}..."
             )
             try {
-                val apkFile = githubOtaClient.downloadApkWithProgress(apkAsset, vault.githubToken)
+                val apkFile = appUpdateManager.downloadApk(apkAsset)
                 _otaState.value = _otaState.value.copy(
                     isDownloading = false,
                     downloadProgress = 100,
@@ -3140,6 +3579,9 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+
+    fun canDownloadLatestOtaApk(): Boolean =
+        appUpdateManager.isDownloadableAsset(_otaState.value.latestRelease?.apkAsset)
 
     fun cancelOtaDownload() {
         githubOtaClient.cancelDownload()
@@ -3776,8 +4218,20 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
         settingsRepo.update { it.copy(telegramAutoArchiveVideos = enabled) }
     }
 
-    fun sendEncryptedSnapshotToTelegram(passphrase: String, selection: BackupSelectionOptions) {
-        viewModelScope.launch {
+    fun sendEncryptedSnapshotToTelegram(
+        passphrase: String,
+        selection: BackupSelectionOptions = BackupSelectionOptions()
+    ) {
+        if (passphrase.length < 6) {
+            postToast("Backup passphrase must be at least 6 characters.")
+            return
+        }
+        if (vault.telegramBotToken.isBlank() || vault.telegramChatId.isBlank()) {
+            postToast("Configure and test the Telegram Bot before backing up.")
+            return
+        }
+        vault.autoBackupPassphrase = passphrase
+        viewModelScope.launch(Dispatchers.IO) {
             _isBackupCenterBusy.value = true
             try {
                 val encryptedJson = vaultBackupManager.createEncryptedContainerJson(passphrase, selection)
@@ -3796,6 +4250,50 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 _isBackupCenterBusy.value = false
             }
+        }
+    }
+
+    fun setTelegramAutoBackupSchedule(enabled: Boolean, intervalDays: Int, passphrase: String) {
+        val safeDays = if (intervalDays == 7) 7 else 1
+        val wasEnabled = _telegramAutoBackupEnabled.value
+        val resolvedPassphrase = passphrase.ifBlank { vault.autoBackupPassphrase }
+        if (enabled && resolvedPassphrase.length < 6) {
+            postToast("Enter a backup passphrase of at least 6 characters before scheduling.")
+            return
+        }
+        if (enabled && (vault.telegramBotToken.isBlank() || vault.telegramChatId.isBlank())) {
+            postToast("Configure and test the Telegram Bot before scheduling backups.")
+            return
+        }
+
+        if (enabled) {
+            vault.autoBackupPassphrase = resolvedPassphrase
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = PeriodicWorkRequestBuilder<TelegramEncryptedBackupWorker>(
+                safeDays.toLong(),
+                TimeUnit.DAYS
+            ).setConstraints(constraints).build()
+            WorkManager.getInstance(app).enqueueUniquePeriodicWork(
+                TELEGRAM_AUTO_BACKUP_WORK,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+        } else if (wasEnabled) {
+            WorkManager.getInstance(app).cancelUniqueWork(TELEGRAM_AUTO_BACKUP_WORK)
+        }
+        telegramBackupPreferences.edit()
+            .putBoolean("enabled", enabled)
+            .putInt("interval_days", safeDays)
+            .apply()
+        _telegramAutoBackupEnabled.value = enabled
+        _telegramAutoBackupIntervalDays.value = safeDays
+        if (enabled || wasEnabled) {
+            postToast(
+                if (enabled) "Encrypted Telegram backup scheduled every ${if (safeDays == 7) "week" else "day"}."
+                else "Scheduled Telegram backup paused."
+            )
         }
     }
 
@@ -5294,6 +5792,234 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun publishRenderedVideo(
+        job: RenderJobEntity,
+        videoFilePath: String,
+        platform: String,
+        title: String,
+        description: String,
+        tags: List<String> = emptyList(),
+        publishAtIso: String = "",
+        firstComment: String = ""
+    ) {
+        val normalizedPlatform = platform.trim().lowercase()
+        if (_isPublishingRender.value || (normalizedPlatform == "youtube" && _isUploadingToYouTube.value)) {
+            postToast("A video upload or publish is already in progress.")
+            return
+        }
+        if (normalizedPlatform !in setOf("youtube", "instagram", "facebook")) {
+            postToast("Choose YouTube, Instagram, or Facebook.")
+            return
+        }
+        val cloudRenderId = remoteRenderJobId(job)
+        if (cloudRenderId.isBlank()) {
+            postToast("This video has no Supabase render job. Re-render it from Chat to enable publishing.")
+            return
+        }
+        if (normalizedPlatform == "instagram" && publishAtIso.isNotBlank()) {
+            postToast("Instagram Graph publishing is immediate; clear the schedule time to publish now.")
+            return
+        }
+
+        _isPublishingRender.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            _renderPublishStatus.value = "Adding $normalizedPlatform to the publish queue..."
+            var queueId = ""
+            var platformSucceeded = false
+            try {
+                val session = cloudSessionState.value
+                if (!session.isSignedIn || session.userId.isBlank()) {
+                    throw IllegalStateException("Sign in to Supabase before publishing.")
+                }
+                val payloadUserId = runCatching {
+                    json.parseToJsonElement(job.scenesPayloadJson).jsonObject["user_id"]
+                        ?.jsonPrimitive?.contentOrNull.orEmpty()
+                }.getOrDefault("")
+                require(payloadUserId == session.userId) {
+                    "This render belongs to a different Supabase account. Sign in with its owner account."
+                }
+                val videoFile = File(videoFilePath)
+                require(videoFile.isFile && videoFile.length() > 0L) { "Rendered video is missing on this device." }
+                val publicVideoUrl = publicVideoUrlForRenderJob(job)
+                if (normalizedPlatform == "instagram" && publicVideoUrl.isBlank()) {
+                    throw IllegalStateException("Waiting for the Supabase public video URL. Try again after render upload completes.")
+                }
+                val scheduledAt = publishAtIso.trim()
+                queueId = insertSupabasePublishQueue(
+                    userId = session.userId,
+                    renderJobId = cloudRenderId,
+                    platform = normalizedPlatform,
+                    title = title,
+                    description = description,
+                    tags = tags,
+                    scheduledAt = scheduledAt
+                )
+                _renderPublishStatus.value = "Publishing to $normalizedPlatform..."
+
+                val postId: String
+                val publishedUrl: String
+                when (normalizedPlatform) {
+                    "youtube" -> {
+                        _isUploadingToYouTube.value = true
+                        _youTubeUploadProgress.value = 1
+                        val request = YouTubeUploadRequest(
+                            videoFilePath = videoFilePath,
+                            title = title,
+                            description = description,
+                            tags = tags,
+                            privacyStatus = if (scheduledAt.isNotBlank()) "private" else settingsRepo.current.youtubeDefaultPrivacy,
+                            publishAtIso = scheduledAt,
+                            firstComment = firstComment,
+                            profileId = activeNiche.value?.linkedYoutubeProfileId.orEmpty(),
+                            scriptId = job.scriptId
+                        )
+                        val result = youTubeApiClient.uploadVideoResumable(request) { percent, message ->
+                            _youTubeUploadProgress.value = percent
+                            _youTubeUploadStatus.value = message
+                        }.getOrElse { throw it }
+                        postId = result.videoId
+                        publishedUrl = result.watchUrl
+                    }
+                    "instagram" -> {
+                        val result = youTubeApiClient.publishInstagramReel(
+                            publicVideoUrl = publicVideoUrl,
+                            caption = "$title\n\n$description\n\n${tags.joinToString(" ") { if (it.startsWith("#")) it else "#$it" }}"
+                        ).getOrElse { throw it }
+                        postId = result.postId
+                        publishedUrl = "https://www.instagram.com/reel/$postId/"
+                    }
+                    else -> {
+                        val result = youTubeApiClient.publishFacebookPageVideo(
+                            videoFile = videoFile,
+                            description = "$title\n\n$description\n\n${tags.joinToString(" ") { if (it.startsWith("#")) it else "#$it" }}",
+                            publishAtIso = scheduledAt
+                        ).getOrElse { throw it }
+                        postId = result.postId
+                        publishedUrl = "https://www.facebook.com/$postId"
+                    }
+                }
+                platformSucceeded = true
+                val queueStatus = if (scheduledAt.isNotBlank()) "scheduled" else "published"
+                updateSupabasePublishQueue(queueId, queueStatus, postId)
+                saveLocalPublishedPost(
+                    job = job,
+                    platform = normalizedPlatform,
+                    title = title,
+                    description = description,
+                    tags = tags,
+                    publishAtIso = scheduledAt,
+                    publishStatus = if (scheduledAt.isNotBlank()) "SCHEDULED" else "POSTED",
+                    publishedUrl = publishedUrl
+                )
+                val message = if (scheduledAt.isNotBlank()) {
+                    "Scheduled $normalizedPlatform publishing: $publishedUrl"
+                } else {
+                    "Published to $normalizedPlatform: $publishedUrl"
+                }
+                _renderPublishStatus.value = message
+                postToast(message)
+            } catch (ex: Exception) {
+                if (queueId.isNotBlank() && !platformSucceeded) {
+                    runCatching { updateSupabasePublishQueue(queueId, "failed") }
+                }
+                val message = if (platformSucceeded) {
+                    "Platform accepted the post, but queue/status sync failed: ${ex.message}"
+                } else {
+                    "$normalizedPlatform publishing failed: ${ex.message}"
+                }
+                _renderPublishStatus.value = message
+                postToast(message)
+            } finally {
+                _isUploadingToYouTube.value = false
+                _isPublishingRender.value = false
+            }
+        }
+    }
+
+    private suspend fun insertSupabasePublishQueue(
+        userId: String,
+        renderJobId: String,
+        platform: String,
+        title: String,
+        description: String,
+        tags: List<String>,
+        scheduledAt: String
+    ): String {
+        val response = supabaseRest(
+            method = "POST",
+            path = "/rest/v1/publish_queue?select=id",
+            body = buildJsonObject {
+                put("user_id", userId)
+                put("render_job_id", renderJobId)
+                put("platform", platform)
+                put("title", title.take(100))
+                put("description", description.take(5_000))
+                put("tags", buildJsonArray {
+                    tags.map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }
+                        .take(30).forEach { add(JsonPrimitive(it)) }
+                })
+                put("scheduled_at", if (scheduledAt.isBlank()) JsonNull else JsonPrimitive(scheduledAt))
+                put("status", if (scheduledAt.isBlank()) "publishing" else "scheduled")
+            },
+            prefer = "return=representation"
+        )
+        return json.parseToJsonElement(response).jsonArray.firstOrNull()
+            ?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Supabase did not return a publish queue ID.")
+    }
+
+    private suspend fun updateSupabasePublishQueue(queueId: String, status: String, postId: String = "") {
+        supabaseRest(
+            method = "PATCH",
+            path = "/rest/v1/publish_queue?id=eq.$queueId",
+            body = buildJsonObject {
+                put("status", status)
+                if (postId.isNotBlank()) put("platform_post_id", postId)
+            }
+        )
+    }
+
+    private suspend fun saveLocalPublishedPost(
+        job: RenderJobEntity,
+        platform: String,
+        title: String,
+        description: String,
+        tags: List<String>,
+        publishAtIso: String,
+        publishStatus: String,
+        publishedUrl: String
+    ) {
+        val existing = db.socialSeoDao().getAllPostsOnce().firstOrNull {
+            it.scriptId == job.scriptId && it.platform.equals(platform, ignoreCase = true) && it.title == title
+        }
+        db.socialSeoDao().insertPost(
+            SocialPostEntity(
+                id = existing?.id ?: 0L,
+                scriptId = job.scriptId,
+                nicheId = job.nicheId,
+                platform = platform.uppercase(),
+                title = title,
+                description = description,
+                hashtags = tags.joinToString(" ") { if (it.startsWith("#")) it else "#$it" },
+                publishStatus = publishStatus,
+                scheduledAtMillis = parsePublishTimeMillis(publishAtIso),
+                publishedUrl = publishedUrl,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private fun parsePublishTimeMillis(value: String): Long? {
+        if (value.isBlank()) return null
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX")
+        return patterns.firstNotNullOfOrNull { pattern ->
+            runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(value)?.time
+            }.getOrNull()
+        }
+    }
+
     fun uploadVideoToYouTube(
         videoFilePath: String,
         title: String,
@@ -5306,6 +6032,10 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
         scriptId: Long? = null,
         socialPostId: Long? = null
     ) {
+        if (_isPublishingRender.value) {
+            postToast("A social publish is already in progress.")
+            return
+        }
         if (_isUploadingToYouTube.value) {
             postToast("A YouTube upload is already in progress.")
             return
@@ -5876,5 +6606,31 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
     fun enqueueOutboxFlush() {
         OutboxFlushWorker.scheduleOnReconnect(app)
         postToast("Queued Outbox Flush for network reconnect.")
+    }
+}
+
+class TelegramEncryptedBackupWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? OmniAiApplication ?: return Result.failure()
+        val vault = app.vaultManager
+        val passphrase = vault.autoBackupPassphrase
+        if (passphrase.length < 6 || vault.telegramBotToken.isBlank() || vault.telegramChatId.isBlank()) {
+            return Result.failure()
+        }
+        return try {
+            val encrypted = app.vaultBackupManager.createEncryptedContainerJson(
+                passphrase,
+                BackupSelectionOptions()
+            )
+            app.telegramBackupClient.sendEncryptedBackupDocument(encrypted).fold(
+                onSuccess = { Result.success() },
+                onFailure = { Result.retry() }
+            )
+        } catch (_: Exception) {
+            Result.retry()
+        }
     }
 }

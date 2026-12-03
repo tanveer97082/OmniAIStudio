@@ -126,13 +126,9 @@ import kotlinx.coroutines.launch
  * Icon mapping for all StudioTabId destinations.
  */
 fun iconForStudioTab(tab: StudioTabId): ImageVector = when (tab) {
-    StudioTabId.HOME -> Icons.Filled.Home
     StudioTabId.CHAT -> Icons.Filled.ChatBubble
     StudioTabId.DIRECTOR -> Icons.Filled.MovieCreation
-    StudioTabId.PROJECTS -> Icons.Filled.FolderSpecial
-    StudioTabId.MERGER -> Icons.Filled.VideoLibrary
     StudioTabId.GALLERY -> Icons.Filled.Download
-    StudioTabId.CONTENT_HUB -> Icons.Filled.Storage
     StudioTabId.VAULT -> Icons.Filled.Security
 }
 
@@ -296,23 +292,21 @@ fun AppNavigationShell(
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
 
-                    // GROUP 1: Create & Media
-                    DrawerGroupHeader("Create & Media")
+                    DrawerGroupHeader("Core")
                     DrawerToolItem(
-                        label = "Media Studio (Merge/Trim/Compress)",
-                        icon = Icons.Filled.VideoLibrary,
-                        selected = activeOverlay == "NONE" && selectedTab == StudioTabId.MERGER,
-                        onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.MERGER) } }
+                        label = "Chat",
+                        icon = Icons.Filled.ChatBubble,
+                        selected = activeOverlay == "NONE" && selectedTab == StudioTabId.CHAT,
+                        onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.CHAT) } }
                     )
                     DrawerToolItem(
-                        label = "Content DB (Chats, Scripts & SEO)",
-                        icon = Icons.Filled.Storage,
-                        badgeText = videoScripts.size.takeIf { it > 0 }?.toString(),
-                        selected = activeOverlay == "NONE" && selectedTab == StudioTabId.CONTENT_HUB,
-                        onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.CONTENT_HUB) } }
+                        label = "Director",
+                        icon = Icons.Filled.MovieCreation,
+                        selected = activeOverlay == "NONE" && selectedTab == StudioTabId.DIRECTOR,
+                        onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.DIRECTOR) } }
                     )
                     DrawerToolItem(
-                        label = "Offline Gallery & Downloads",
+                        label = "Publish & Gallery",
                         icon = Icons.Filled.Download,
                         badgeText = downloads.size.takeIf { it > 0 }?.toString(),
                         selected = activeOverlay == "NONE" && selectedTab == StudioTabId.GALLERY,
@@ -324,53 +318,7 @@ fun AppNavigationShell(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
 
-                    // GROUP 2: Automation & Tools
-                    DrawerGroupHeader("Automation & Tools")
-                    DrawerToolItem(
-                        label = "Local Wi-Fi Web Studio",
-                        icon = Icons.Filled.Wifi,
-                        badgeText = when {
-                            lanWebServerState.isRunning -> "LIVE"
-                            onlineLanCount > 0 -> "$onlineLanCount ON"
-                            else -> null
-                        },
-                        selected = lanWebServerState.isRunning,
-                        onClick = {
-                            closeDrawerAnd {
-                                viewModel.refreshDeviceHealth()
-                                showLanStudioSheet = true
-                            }
-                        }
-                    )
-                    DrawerToolItem(
-                        label = "RSS News Agent",
-                        icon = Icons.Filled.RssFeed,
-                        badgeText = newsDigests.size.takeIf { it > 0 }?.toString()
-                            ?: rssFeeds.size.takeIf { it > 0 }?.toString(),
-                        selected = activeOverlay == "SETTINGS_HUB",
-                        onClick = { closeDrawerAnd { onOpenOverlay("SETTINGS_HUB") } }
-                    )
-                    DrawerToolItem(
-                        label = "Prompt Workflows / Chainer",
-                        icon = Icons.Filled.AccountTree,
-                        selected = activeOverlay == "CHAIN_RUNNER",
-                        onClick = { closeDrawerAnd { onOpenOverlay("CHAIN_RUNNER") } }
-                    )
-
-                    HorizontalDivider(
-                        color = colorScheme.outline,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-
-                    // GROUP 3: System & Vault
-                    DrawerGroupHeader("System & Vault")
-                    DrawerToolItem(
-                        label = "Cloud DB & Roles",
-                        icon = Icons.Filled.AdminPanelSettings,
-                        badgeText = cloudRole.badgeText,
-                        selected = activeOverlay == "CLOUD_ACCOUNT",
-                        onClick = { closeDrawerAnd { onOpenOverlay("CLOUD_ACCOUNT") } }
-                    )
+                    DrawerGroupHeader("Settings & Vault")
                     DrawerToolItem(
                         label = "API Vault & Multi-Key Pool",
                         icon = Icons.Filled.Security,
@@ -766,7 +714,7 @@ fun AppNavigationShell(
                         OmniSurfaceCard(
                             onClick = {
                                 showLiveJobsSheet = false
-                                onSelectTab(StudioTabId.PROJECTS)
+                                onSelectTab(StudioTabId.DIRECTOR)
                             }
                         ) {
                             Row(

@@ -26,11 +26,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.FormBody
+import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.Response
 import java.io.File
+import java.io.IOException
+import java.net.URI
 import java.io.RandomAccessFile
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
@@ -39,6 +44,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 
 /**
  * Pure OkHttp3 + Kotlinx Serialization engine for YouTube Data API v3 and Meta Graph API Reels.
@@ -83,6 +89,49 @@ class YouTubeApiClient(
         tokenCache.clear()
     }
 
+    private fun parsePublishAtEpochSeconds(value: String): Long {
+        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {
+            isLenient = false
+        }
+        val parsed = formatter.parse(value)
+            ?: throw IllegalArgumentException("Publish time must be ISO-8601, e.g. 2026-12-03T19:14:20Z.")
+        return parsed.time / 1_000L
+    }
+
+    private fun executeWithRetry(request: Request, maxAttempts: Int = 3): Response {
+        var lastFailure: IOException? = null
+        repeat(maxAttempts) { attempt ->
+            try {
+                val response = httpClient.newCall(request).execute()
+                if (attempt < maxAttempts - 1 && (response.code == 429 || response.code in 500..599)) {
+                    val retryAfterMs = response.header("Retry-After")
+                        ?.toLongOrNull()
+                        ?.times(1_000L)
+                        ?.coerceIn(250L, 3_000L)
+                        ?: (500L * (attempt + 1))
+                    response.close()
+                    pauseBeforeRetry(retryAfterMs)
+                } else {
+                    return response
+                }
+            } catch (ex: IOException) {
+                lastFailure = ex
+                if (attempt == maxAttempts - 1) throw ex
+                pauseBeforeRetry(500L * (attempt + 1))
+            }
+        }
+        throw lastFailure ?: IOException("Request failed after $maxAttempts attempts.")
+    }
+
+    private fun pauseBeforeRetry(delayMs: Long) {
+        try {
+            Thread.sleep(delayMs)
+        } catch (ex: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Request retry was interrupted.", ex)
+        }
+    }
+
     /**
      * Exchanges the stored YouTube OAuth2 refresh_token for a short-lived access_token via
      * POST https://oauth2.googleapis.com/token and caches it in memory until 60s before expiry.
@@ -123,7 +172,7 @@ class YouTubeApiClient(
                 .post(formBody)
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            executeWithRetry(request).use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     error("YouTube OAuth token refresh failed (HTTP ${response.code}): ${sanitizeError(rawBody, profile)}")
@@ -215,7 +264,7 @@ class YouTubeApiClient(
                 .post(metadataJson.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
-            val uploadSessionUrl = httpClient.newCall(initRequest).execute().use { resp ->
+            val uploadSessionUrl = executeWithRetry(initRequest).use { resp ->
                 if (!resp.isSuccessful) {
                     val err = resp.body?.string().orEmpty()
                     error("Resumable upload init failed (HTTP ${resp.code}): ${sanitizeError(err, profile)}")
@@ -246,7 +295,7 @@ class YouTubeApiClient(
                         .put(chunkBody)
                         .build()
 
-                    val chunkOutcome = httpClient.newCall(chunkRequest).execute().use { chunkResp ->
+                    val chunkOutcome = executeWithRetry(chunkRequest).use { chunkResp ->
                         val code = chunkResp.code
                         val bodyStr = chunkResp.body?.string().orEmpty()
                         when {
@@ -363,7 +412,7 @@ class YouTubeApiClient(
             .post(bytes.toRequestBody(mediaType))
             .build()
         return runCatching {
-            httpClient.newCall(request).execute().use { it.isSuccessful }
+            executeWithRetry(request).use { it.isSuccessful }
         }.getOrDefault(false)
     }
 
@@ -384,7 +433,7 @@ class YouTubeApiClient(
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         return runCatching {
-            httpClient.newCall(request).execute().use { it.isSuccessful }
+            executeWithRetry(request).use { it.isSuccessful }
         }.getOrDefault(false)
     }
 
@@ -649,7 +698,7 @@ class YouTubeApiClient(
                 .url("$META_GRAPH_BASE/$pageId/video_reels")
                 .post(startForm)
                 .build()
-            val (videoId, uploadUrl) = httpClient.newCall(startReq).execute().use { resp ->
+            val (videoId, uploadUrl) = executeWithRetry(startReq).use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("Meta FB Reels start failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
                 val obj = json.parseToJsonElement(raw).jsonObject
@@ -682,7 +731,7 @@ class YouTubeApiClient(
                 .addHeader("file_size", fileLength.toString())
                 .post(streamingBody)
                 .build()
-            httpClient.newCall(uploadReq).execute().use { resp ->
+            executeWithRetry(uploadReq).use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("Meta FB Reels binary upload failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
             }
@@ -699,7 +748,7 @@ class YouTubeApiClient(
                 .url("$META_GRAPH_BASE/$pageId/video_reels")
                 .post(finishForm)
                 .build()
-            httpClient.newCall(finishReq).execute().use { resp ->
+            executeWithRetry(finishReq).use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("Meta FB Reels finish failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
             }
@@ -708,6 +757,75 @@ class YouTubeApiClient(
                 platform = "FACEBOOK_REELS",
                 postId = videoId,
                 statusMessage = "Published to Facebook Page Reels (ID: $videoId)"
+            )
+        }
+    }
+
+    suspend fun publishFacebookPageVideo(
+        videoFile: File,
+        description: String,
+        publishAtIso: String = ""
+    ): Result<MetaReelsUploadResult> = withContext(Dispatchers.IO) {
+        val pageId = vault.metaPageId.trim()
+        val token = vault.metaPageAccessToken.trim()
+        if (pageId.isBlank() || token.isBlank()) {
+            return@withContext Result.failure(
+                IllegalStateException("Meta Page ID or Page Access Token missing in API Vault.")
+            )
+        }
+        if (!videoFile.isFile || videoFile.length() <= 0L) {
+            return@withContext Result.failure(IllegalArgumentException("Video file missing: ${videoFile.path}"))
+        }
+
+        runCatching {
+            val scheduledAt = publishAtIso.trim().takeIf { it.isNotBlank() }?.let(::parsePublishAtEpochSeconds)
+            if (scheduledAt != null) {
+                val nowSeconds = System.currentTimeMillis() / 1_000L
+                require(scheduledAt >= nowSeconds + 10 * 60L) {
+                    "Facebook scheduled publish time must be at least 10 minutes in the future."
+                }
+                require(scheduledAt <= nowSeconds + 75 * 24 * 60 * 60L) {
+                    "Facebook scheduled publish time must be within 75 days."
+                }
+            }
+
+            val form = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("access_token", token)
+                .addFormDataPart("description", description.take(2_200))
+                .addFormDataPart("published", if (scheduledAt == null) "true" else "false")
+                .apply {
+                    if (scheduledAt != null) {
+                        addFormDataPart("scheduled_publish_time", scheduledAt.toString())
+                    }
+                }
+                .addFormDataPart(
+                    "source",
+                    videoFile.name,
+                    videoFile.asRequestBody("video/mp4".toMediaType())
+                )
+                .build()
+            val request = Request.Builder()
+                .url("$META_GRAPH_BASE/$pageId/videos")
+                .post(form)
+                .build()
+            val postId = executeWithRetry(request).use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("Facebook Page video upload failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
+                }
+                json.parseToJsonElement(raw).jsonObject["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            }
+            if (postId.isBlank()) error("Facebook Page video response did not include a post ID.")
+
+            MetaReelsUploadResult(
+                platform = "FACEBOOK",
+                postId = postId,
+                statusMessage = if (scheduledAt == null) {
+                    "Published Facebook Page video (ID: $postId)"
+                } else {
+                    "Scheduled Facebook Page video (ID: $postId)"
+                }
             )
         }
     }
@@ -731,6 +849,16 @@ class YouTubeApiClient(
                 IllegalArgumentException("Instagram Reels Graph API requires a publicly reachable MP4 URL.")
             )
         }
+        val parsedVideoUrl = runCatching { URI(publicVideoUrl.trim()) }.getOrNull()
+        if (parsedVideoUrl == null ||
+            parsedVideoUrl.scheme != "https" ||
+            parsedVideoUrl.host.isNullOrBlank() ||
+            parsedVideoUrl.userInfo != null
+        ) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Instagram Reels requires a public HTTPS video URL.")
+            )
+        }
 
         runCatching {
             val createForm = FormBody.Builder()
@@ -743,11 +871,39 @@ class YouTubeApiClient(
                 .url("$META_GRAPH_BASE/$igUserId/media")
                 .post(createForm)
                 .build()
-            val creationId = httpClient.newCall(createReq).execute().use { resp ->
+            val creationId = executeWithRetry(createReq).use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("IG Reel container creation failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
                 json.parseToJsonElement(raw).jsonObject["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
             }
+            if (creationId.isBlank()) error("IG Reel container response did not include an ID.")
+
+            var containerReady = false
+            for (attempt in 0 until 60) {
+                val statusUrl = "$META_GRAPH_BASE/$creationId?fields=status_code,status"
+                val statusRequest = Request.Builder()
+                    .url(statusUrl)
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+                val statusCode = executeWithRetry(statusRequest).use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        error("IG Reel status check failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
+                    }
+                    json.parseToJsonElement(raw).jsonObject["status_code"]
+                        ?.jsonPrimitive?.contentOrNull.orEmpty()
+                }
+                when (statusCode.uppercase(Locale.US)) {
+                    "FINISHED" -> {
+                        containerReady = true
+                        break
+                    }
+                    "ERROR", "EXPIRED" -> error("IG Reel container processing ended with status $statusCode.")
+                }
+                if (attempt < 59) delay(2_000L)
+            }
+            if (!containerReady) error("IG Reel container processing timed out.")
 
             val publishForm = FormBody.Builder()
                 .add("creation_id", creationId)
@@ -757,7 +913,7 @@ class YouTubeApiClient(
                 .url("$META_GRAPH_BASE/$igUserId/media_publish")
                 .post(publishForm)
                 .build()
-            val mediaId = httpClient.newCall(publishReq).execute().use { resp ->
+            val mediaId = executeWithRetry(publishReq).use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("IG Reel publish failed (HTTP ${resp.code}): ${maskRawToken(raw, token)}")
                 json.parseToJsonElement(raw).jsonObject["id"]?.jsonPrimitive?.contentOrNull ?: creationId

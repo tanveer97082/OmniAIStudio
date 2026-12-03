@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -101,6 +102,9 @@ fun DownloadsGalleryScreen(
     val isUploadingToYouTube by viewModel.isUploadingToYouTube.collectAsState()
     val youTubeUploadProgress by viewModel.youTubeUploadProgress.collectAsState()
     val youTubeUploadStatus by viewModel.youTubeUploadStatus.collectAsState()
+    val renderJobs by viewModel.renderJobs.collectAsState()
+    val isPublishingRender by viewModel.isPublishingRender.collectAsState()
+    val renderPublishStatus by viewModel.renderPublishStatus.collectAsState()
     val appSettings by viewModel.appSettings.collectAsState()
     val adobeExpressStatus by viewModel.adobeExpressStatus.collectAsState()
     val adobeFireflyStatus by viewModel.adobeFireflyStatus.collectAsState()
@@ -110,6 +114,7 @@ fun DownloadsGalleryScreen(
     var thumbnailStudioTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var adobePickerTarget by remember { mutableStateOf<AdobeTargetApp?>(null) }
     var expandedPublishingKitIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var publishAtIso by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.refreshStorageUsage()
@@ -234,6 +239,37 @@ fun DownloadsGalleryScreen(
             }
         }
 
+        if (isPublishingRender || renderPublishStatus.isNotBlank()) {
+            item {
+                OmniSurfaceCard(borderColor = EmeraldAccent.copy(alpha = 0.6f)) {
+                    Text(
+                        if (isPublishingRender) "Publishing to social platforms..." else "Publish queue",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EmeraldAccent
+                    )
+                    if (renderPublishStatus.isNotBlank()) {
+                        Text(renderPublishStatus, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        if (downloads.any { it.status == "COMPLETED" }) {
+            item {
+                OmniSurfaceCard {
+                    Text("Schedule YouTube / Facebook (optional)", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = publishAtIso,
+                        onValueChange = { publishAtIso = it },
+                        label = { Text("ISO-8601 time, e.g. 2026-12-04T20:00:00Z") },
+                        supportingText = { Text("Leave blank to publish now. Instagram Graph publishing is immediate.") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
         if (downloads.isEmpty()) {
             item {
                 OmniEmptyState(
@@ -247,6 +283,8 @@ fun DownloadsGalleryScreen(
         } else {
             items(downloads, key = { it.id }) { item ->
                 val sizeMb = item.sizeBytes.toDouble() / (1024.0 * 1024.0)
+                val sourceRenderJob = renderJobs.firstOrNull { it.outputFilePath == item.filePath }
+                val publicVideoUrl = sourceRenderJob?.let(viewModel::publicVideoUrlForRenderJob).orEmpty()
                 OmniSurfaceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -318,7 +356,7 @@ fun DownloadsGalleryScreen(
                                         OmniOverflowAction(
                                             label = "Upload to YouTube",
                                             icon = Icons.Filled.CloudUpload,
-                                            enabled = !isUploadingToYouTube,
+                                            enabled = !isUploadingToYouTube && !isPublishingRender,
                                             onClick = {
                                                 val parsed = viewModel.parseSocialMetadata(item.socialMetadataJson)
                                                 val title = parsed?.viralTitle?.ifBlank {
@@ -331,14 +369,29 @@ fun DownloadsGalleryScreen(
                                                         append(parsed!!.hashtags.joinToString(" "))
                                                     }
                                                 }
-                                                viewModel.uploadVideoToYouTube(
-                                                    videoFilePath = item.filePath,
-                                                    title = title,
-                                                    description = desc,
-                                                    tags = parsed?.hashtags?.map { it.removePrefix("#") }.orEmpty(),
-                                                    firstComment = parsed?.pinnedComment.orEmpty(),
-                                                    privacyStatus = appSettings.youtubeDefaultPrivacy
-                                                )
+                                                val tags = parsed?.hashtags?.map { it.removePrefix("#") }.orEmpty()
+                                                if (sourceRenderJob != null && viewModel.hasCloudRenderJob(sourceRenderJob)) {
+                                                    viewModel.publishRenderedVideo(
+                                                        job = sourceRenderJob,
+                                                        videoFilePath = item.filePath,
+                                                        platform = "youtube",
+                                                        title = title,
+                                                        description = desc,
+                                                        tags = tags,
+                                                        publishAtIso = publishAtIso,
+                                                        firstComment = parsed?.pinnedComment.orEmpty()
+                                                    )
+                                                } else {
+                                                    viewModel.uploadVideoToYouTube(
+                                                        videoFilePath = item.filePath,
+                                                        title = title,
+                                                        description = desc,
+                                                        tags = tags,
+                                                        firstComment = parsed?.pinnedComment.orEmpty(),
+                                                        privacyStatus = appSettings.youtubeDefaultPrivacy,
+                                                        publishAtIso = publishAtIso
+                                                    )
+                                                }
                                             }
                                         )
                                     )
@@ -490,6 +543,15 @@ fun DownloadsGalleryScreen(
                                             color = colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    if (publicVideoUrl.isNotBlank()) {
+                                        Text(
+                                            "Supabase public video: $publicVideoUrl",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colorScheme.primary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -533,23 +595,87 @@ fun DownloadsGalleryScreen(
                                             Text("Thumbnail Studio")
                                         }
                                         Button(
-                                            enabled = !isUploadingToYouTube,
+                                            enabled = !isUploadingToYouTube && !isPublishingRender,
                                             onClick = {
                                                 val fullDesc = "${seoMeta.caption}\n\n${seoMeta.hashtags.joinToString(" ")}"
-                                                viewModel.uploadVideoToYouTube(
-                                                    videoFilePath = item.filePath,
-                                                    title = seoMeta.viralTitle,
-                                                    description = fullDesc,
-                                                    tags = seoMeta.hashtags.map { it.removePrefix("#") },
-                                                    firstComment = seoMeta.pinnedComment,
-                                                    privacyStatus = appSettings.youtubeDefaultPrivacy
-                                                )
+                                                val tags = seoMeta.hashtags.map { it.removePrefix("#") }
+                                                if (sourceRenderJob != null && viewModel.hasCloudRenderJob(sourceRenderJob)) {
+                                                    viewModel.publishRenderedVideo(
+                                                        job = sourceRenderJob,
+                                                        videoFilePath = item.filePath,
+                                                        platform = "youtube",
+                                                        title = seoMeta.viralTitle,
+                                                        description = fullDesc,
+                                                        tags = tags,
+                                                        publishAtIso = publishAtIso,
+                                                        firstComment = seoMeta.pinnedComment
+                                                    )
+                                                } else {
+                                                    viewModel.uploadVideoToYouTube(
+                                                        videoFilePath = item.filePath,
+                                                        title = seoMeta.viralTitle,
+                                                        description = fullDesc,
+                                                        tags = tags,
+                                                        firstComment = seoMeta.pinnedComment,
+                                                        privacyStatus = appSettings.youtubeDefaultPrivacy,
+                                                        publishAtIso = publishAtIso
+                                                    )
+                                                }
                                             },
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Filled.CloudUpload, contentDescription = null)
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text("YouTube")
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            enabled = sourceRenderJob != null &&
+                                                viewModel.hasCloudRenderJob(sourceRenderJob) &&
+                                                publicVideoUrl.isNotBlank() &&
+                                                publishAtIso.isBlank() &&
+                                                !isPublishingRender,
+                                            onClick = {
+                                                sourceRenderJob?.let { renderJob ->
+                                                    viewModel.publishRenderedVideo(
+                                                        job = renderJob,
+                                                        videoFilePath = item.filePath,
+                                                        platform = "instagram",
+                                                        title = seoMeta.viralTitle,
+                                                        description = seoMeta.caption,
+                                                        tags = seoMeta.hashtags,
+                                                        firstComment = seoMeta.pinnedComment
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Instagram")
+                                        }
+                                        OutlinedButton(
+                                            enabled = sourceRenderJob != null &&
+                                                viewModel.hasCloudRenderJob(sourceRenderJob) &&
+                                                !isPublishingRender,
+                                            onClick = {
+                                                sourceRenderJob?.let { renderJob ->
+                                                    viewModel.publishRenderedVideo(
+                                                        job = renderJob,
+                                                        videoFilePath = item.filePath,
+                                                        platform = "facebook",
+                                                        title = seoMeta.viralTitle,
+                                                        description = seoMeta.caption,
+                                                        tags = seoMeta.hashtags,
+                                                        publishAtIso = publishAtIso
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Facebook")
                                         }
                                     }
                                 }
