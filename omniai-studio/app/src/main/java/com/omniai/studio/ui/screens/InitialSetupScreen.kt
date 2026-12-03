@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.omniai.studio.data.remote.GEMINI_DEFAULT_MODEL_ID
 import com.omniai.studio.viewmodel.OmniAiViewModel
 
 private data class SetupProvider(
@@ -53,7 +54,7 @@ private val setupProviders = listOf(
         "gemini",
         "Gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
-        "gemini-2.5-flash"
+        GEMINI_DEFAULT_MODEL_ID
     ),
     SetupProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "deepseek/deepseek-chat"),
     SetupProvider("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),

@@ -3,6 +3,9 @@ package com.omniai.studio.data.remote
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+internal const val GEMINI_DEFAULT_MODEL_ID = "gemini-3.5-flash-lite"
+internal const val RETIRED_GEMINI_MODEL_ID = "gemini-2.5-flash"
+
 @Serializable
 data class OpenAiChatMessage(
     val role: String,
@@ -53,7 +56,7 @@ data class GeminiGenerationConfig(
 
 @Serializable
 data class GeminiGenerateRequest(
-    @SerialName("system_instruction") val systemInstruction: GeminiContent? = null,
+    @SerialName("systemInstruction") val systemInstruction: GeminiContent? = null,
     val contents: List<GeminiContent>,
     val generationConfig: GeminiGenerationConfig? = null
 )

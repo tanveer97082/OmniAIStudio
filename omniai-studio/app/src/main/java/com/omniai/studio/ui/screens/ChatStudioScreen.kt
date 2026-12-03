@@ -113,6 +113,7 @@ import com.omniai.studio.data.local.NicheEntity
 import com.omniai.studio.projects.AiMultiFileSplitter
 import com.omniai.studio.settings.ChatBubbleStyle
 import com.omniai.studio.ui.components.AutoTypePromptBar
+import com.omniai.studio.ui.components.AiRoutingModeSelector
 import com.omniai.studio.ui.components.NicheEditorDialog
 import com.omniai.studio.ui.theme.AmberWarning
 import com.omniai.studio.ui.theme.AmoledBlack
@@ -450,6 +451,13 @@ fun ChatStudioScreen(
                         )
                     )
                 }
+            }
+
+            if (!isArenaMode) {
+                AiRoutingModeSelector(
+                    selectedMode = appSettings.aiRoutingMode,
+                    onModeSelected = viewModel::setAiRoutingMode
+                )
             }
 
             // Active mode badges (only shown when explicitly active)

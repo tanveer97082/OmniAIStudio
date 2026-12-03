@@ -335,11 +335,11 @@ class GitHubOtaClient(
         // 3. Gemini API
         if (vault.geminiApiKey.isNotBlank()) {
             results += measurePing(
-                "Gemini 2.5 Flash",
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash?key=${vault.geminiApiKey}"
+                "Gemini 3.5 Flash-Lite",
+                "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_DEFAULT_MODEL_ID?key=${vault.geminiApiKey}"
             ) {}
         } else {
-            results += EndpointPingResult("Gemini 2.5 Flash", false, 0L, 0, "Not configured")
+            results += EndpointPingResult("Gemini 3.5 Flash-Lite", false, 0L, 0, "Not configured")
         }
 
         // 4. Kaggle API

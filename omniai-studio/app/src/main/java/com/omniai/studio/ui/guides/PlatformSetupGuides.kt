@@ -1,5 +1,7 @@
 package com.omniai.studio.ui.guides
 
+import com.omniai.studio.data.remote.GEMINI_DEFAULT_MODEL_ID
+
 enum class PlatformGuideId(val shortTitle: String) {
     UNCENSORED_TUNNEL("Uncensored AI Tunnel"),
     HUGGING_FACE("Hugging Face Serverless"),
@@ -86,7 +88,7 @@ curl -sS https://router.huggingface.co/v1/chat/completions \
     """.trimIndent()
 
     private val geminiCurlTestCommand = """
-curl -sS "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_AIza_KEY" \
+curl -sS "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_DEFAULT_MODEL_ID:generateContent?key=YOUR_AIza_KEY" \
   -H "Content-Type: application/json" \
   -d '{"contents":[{"parts":[{"text":"Reply with OK"}]}]}'
     """.trimIndent()
@@ -236,19 +238,19 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
             id = PlatformGuideId.GEMINI,
             title = "Google Gemini API & Multi-Key Pool",
             badge = "Tertiary Fallback",
-            summary = "Fast, reliable Gemini 2.5 Flash fallback for Storyboards, Script Auditing, and Chat. Supports comma-separated backup keys.",
+            summary = "Fast, reliable Gemini 3.5 Flash-Lite fallback for Storyboards, Script Auditing, and Chat. Supports comma-separated backup keys.",
             portals = listOf(
                 GuidePortalLink("Open AI Studio API Keys", "https://aistudio.google.com/apikey")
             ),
             steps = listOf(
                 "Tap 'Open AI Studio API Keys' and sign in with your Google account.",
                 "Click 'Create API key' -> select or create a project -> copy the AIza... key.",
-                "Paste the key into Tertiary Gemini 2.5 Flash Key in Vault. To enable Multi-Key Pool rotation on 429 rate limits, paste multiple comma-separated keys (e.g., AIzaKey1,AIzaKey2).",
-                "Test your key directly against gemini-2.5-flash with the curl command below."
+                "Paste the key into Tertiary Gemini API Key in Vault. To enable Multi-Key Pool rotation on 429 rate limits, paste multiple comma-separated keys (e.g., AIzaKey1,AIzaKey2).",
+                "Test your key directly against gemini-3.5-flash-lite with the curl command below."
             ),
             commands = listOf(
                 GuideCommandBlock(
-                    title = "Test Gemini 2.5 Flash Key via curl",
+                    title = "Test Gemini 3.5 Flash-Lite Key via curl",
                     command = geminiCurlTestCommand,
                     note = "Replace YOUR_AIza_KEY with your generated key."
                 )

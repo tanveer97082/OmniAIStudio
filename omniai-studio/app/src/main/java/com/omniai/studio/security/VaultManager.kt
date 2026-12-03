@@ -50,8 +50,8 @@ class VaultManager(context: Context) {
     }
 
     var primaryTunnelUrl: String
-        get() = prefs.getString(KEY_PRIMARY_URL, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_PRIMARY_URL, value.trim()).apply()
+        get() = (prefs.getString(KEY_PRIMARY_URL, "") ?: "").trim().trimEnd('/')
+        set(value) = prefs.edit().putString(KEY_PRIMARY_URL, value.trim().trimEnd('/')).apply()
 
     var primaryTunnelApiKey: String
         get() = prefs.getString(KEY_PRIMARY_API_KEY, "") ?: ""
@@ -552,7 +552,7 @@ class VaultManager(context: Context) {
 
     fun importSnapshot(snapshot: VaultSnapshot) {
         prefs.edit()
-            .putString(KEY_PRIMARY_URL, snapshot.primaryTunnelUrl)
+            .putString(KEY_PRIMARY_URL, snapshot.primaryTunnelUrl.trim().trimEnd('/'))
             .putString(KEY_PRIMARY_API_KEY, snapshot.primaryTunnelApiKey)
             .putString(KEY_PRIMARY_MODEL, snapshot.primaryModelName)
             .putString(KEY_HF_TOKEN, snapshot.huggingFaceToken)

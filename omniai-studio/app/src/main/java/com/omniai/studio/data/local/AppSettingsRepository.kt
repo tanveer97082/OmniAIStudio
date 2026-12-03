@@ -50,12 +50,24 @@ enum class AiPurposeMode(val label: String, val instruction: String) {
     }
 }
 
+enum class AiRoutingMode(val label: String) {
+    AUTO("Auto (Tunnel → Gemini Fallback)"),
+    GEMINI_DIRECT("Gemini Direct"),
+    PRIMARY_TUNNEL("Primary Tunnel");
+
+    companion object {
+        fun fromStoredName(raw: String?): AiRoutingMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
+
 data class AppSettings(
     val iconVariant: AppIconVariant = AppIconVariant.DEFAULT,
     val themeAccent: ThemeAccent = ThemeAccent.MATRIX_GREEN,
     val chatFontSizeSp: Float = 14f,
     val temperature: Float = 0.7f,
     val aiPurposeMode: AiPurposeMode = AiPurposeMode.GENERAL,
+    val aiRoutingMode: AiRoutingMode = AiRoutingMode.AUTO,
     val profileDisplayName: String = "",
     val initialSetupComplete: Boolean = false,
     val maxOutputTokens: Int = 2048,
@@ -121,6 +133,7 @@ class AppSettingsRepository(context: Context) {
         chatFontSizeSp = prefs.getFloat(KEY_CHAT_FONT_SP, 14f).coerceIn(12f, 20f),
         temperature = prefs.getFloat(KEY_TEMPERATURE, 0.7f).coerceIn(0f, 1.5f),
         aiPurposeMode = AiPurposeMode.fromStoredName(prefs.getString(KEY_AI_PURPOSE_MODE, AiPurposeMode.GENERAL.name)),
+        aiRoutingMode = AiRoutingMode.fromStoredName(prefs.getString(KEY_AI_ROUTING_MODE, AiRoutingMode.AUTO.name)),
         profileDisplayName = prefs.getString(KEY_PROFILE_DISPLAY_NAME, "")?.trim().orEmpty(),
         initialSetupComplete = prefs.getBoolean(KEY_INITIAL_SETUP_COMPLETE, legacyInstall),
         maxOutputTokens = prefs.getInt(KEY_MAX_OUTPUT_TOKENS, 2048).coerceIn(256, 8192),
@@ -210,6 +223,7 @@ class AppSettingsRepository(context: Context) {
             .putFloat(KEY_CHAT_FONT_SP, updated.chatFontSizeSp)
             .putFloat(KEY_TEMPERATURE, updated.temperature)
             .putString(KEY_AI_PURPOSE_MODE, updated.aiPurposeMode.name)
+            .putString(KEY_AI_ROUTING_MODE, updated.aiRoutingMode.name)
             .putString(KEY_PROFILE_DISPLAY_NAME, updated.profileDisplayName)
             .putBoolean(KEY_INITIAL_SETUP_COMPLETE, updated.initialSetupComplete)
             .putInt(KEY_MAX_OUTPUT_TOKENS, updated.maxOutputTokens)
@@ -266,6 +280,7 @@ class AppSettingsRepository(context: Context) {
         private const val KEY_CHAT_FONT_SP = "chat_font_sp"
         private const val KEY_TEMPERATURE = "ai_temperature"
         private const val KEY_AI_PURPOSE_MODE = "ai_purpose_mode"
+        private const val KEY_AI_ROUTING_MODE = "ai_routing_mode"
         private const val KEY_PROFILE_DISPLAY_NAME = "profile_display_name"
         private const val KEY_INITIAL_SETUP_COMPLETE = "initial_setup_complete"
         private const val KEY_MAX_OUTPUT_TOKENS = "ai_max_output_tokens"

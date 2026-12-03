@@ -25,6 +25,7 @@ import com.omniai.studio.cloud.CloudUserRole
 import com.omniai.studio.cloud.RoleCapabilities
 import com.omniai.studio.data.local.ApiMetricEntity
 import com.omniai.studio.data.local.AppSettings
+import com.omniai.studio.data.local.AiRoutingMode
 import com.omniai.studio.data.local.DEFAULT_OTA_GITHUB_REPOSITORY
 import com.omniai.studio.data.local.AutoTypeSpeedMode
 import com.omniai.studio.data.local.CharacterProfileEntity
@@ -1240,6 +1241,10 @@ class OmniAiViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setTemperature(temp: Float) {
         settingsRepo.update { it.copy(temperature = temp) }
+    }
+
+    fun setAiRoutingMode(mode: AiRoutingMode) {
+        settingsRepo.update { it.copy(aiRoutingMode = mode) }
     }
 
     fun setMaxOutputTokens(tokens: Int) {

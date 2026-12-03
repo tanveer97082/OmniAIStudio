@@ -1,6 +1,7 @@
 package com.omniai.studio.data.remote
 
 import com.omniai.studio.data.local.AppSettingsRepository
+import com.omniai.studio.data.local.AiRoutingMode
 import com.omniai.studio.data.local.CharacterProfileEntity
 import com.omniai.studio.profile.UserProfileRepository
 import com.omniai.studio.security.NetworkSecurityValidator
@@ -69,10 +70,8 @@ class AiStreamingClient(
     }
 
     /**
-     * Streams chat tokens with ordered failover:
-     * 1) Primary Uncensored Tunnel (OpenAI-compatible SSE)
-     * 2) Secondary Hugging Face Inference Router (OpenAI-compatible SSE)
-     * 3) Tertiary Gemini 2.5 Flash API on timeout / HTTP 429 / HTTP 5xx
+     * Streams chat tokens with ordered failover. In Auto mode, Gemini is tried
+     * immediately after the primary tunnel and before optional extra providers.
      */
     fun streamChat(
         systemPrompt: String,
@@ -89,7 +88,13 @@ class AiStreamingClient(
 
         val providers = buildProviderChain()
         if (providers.isEmpty()) {
-            close(IllegalStateException("No AI provider configured in Vault. Add a Tunnel URL, HF Token, or Gemini API key."))
+            val mode = settingsRepo?.current?.aiRoutingMode ?: AiRoutingMode.AUTO
+            val message = when (mode) {
+                AiRoutingMode.AUTO -> "No AI provider configured. Add a Primary Tunnel URL or Gemini API key in Vault."
+                AiRoutingMode.GEMINI_DIRECT -> "Gemini Direct is selected, but no Gemini API key is configured in Vault."
+                AiRoutingMode.PRIMARY_TUNNEL -> "Primary Tunnel is selected, but no Primary Tunnel URL is configured in Vault."
+            }
+            close(IllegalStateException(message))
             return@callbackFlow
         }
 
@@ -97,9 +102,6 @@ class AiStreamingClient(
         var lastError: Throwable? = null
 
         for ((index, provider) in providers.withIndex()) {
-            if (index > 0 && !vault.autoFallbackEnabled) {
-                break
-            }
             val startedMs = System.currentTimeMillis()
             var outputChars = 0
             try {
@@ -121,7 +123,7 @@ class AiStreamingClient(
                         }
                     }
                     is ProviderTarget.GeminiFlash -> {
-                        streamGeminiSseBlocking(provider.apiKey, effectiveSystemPrompt, history) { chunk ->
+                        generateGeminiBlocking(provider.apiKey, effectiveSystemPrompt, history) { chunk ->
                             outputChars += chunk.length
                             trySend(StreamTokenEvent(token = chunk, providerTag = provider.tag))
                         }
@@ -185,7 +187,7 @@ class AiStreamingClient(
                     }
                 }
                 is ProviderTarget.GeminiFlash -> {
-                    streamGeminiSseBlocking(provider.apiKey, effectiveSystemPrompt, history) { chunk ->
+                    generateGeminiBlocking(provider.apiKey, effectiveSystemPrompt, history) { chunk ->
                         outputChars += chunk.length
                         trySend(StreamTokenEvent(token = chunk, providerTag = provider.tag))
                     }
@@ -623,49 +625,63 @@ class AiStreamingClient(
             val model: String
         ) : ProviderTarget(label)
 
-        data class GeminiFlash(val apiKey: String) : ProviderTarget("Gemini 2.5 Flash")
+        data class GeminiFlash(val apiKey: String) : ProviderTarget("Gemini 3.5 Flash-Lite")
     }
 
-    private fun buildProviderChain(): List<ProviderTarget> = buildList {
-        if (vault.primaryTunnelUrl.isNotBlank()) {
+    private fun buildProviderChain(): List<ProviderTarget> {
+        val routingMode = settingsRepo?.current?.aiRoutingMode ?: AiRoutingMode.AUTO
+        val primary = if (vault.primaryTunnelUrl.isNotBlank()) {
             val validation = NetworkSecurityValidator.validateEndpointUrl(vault.primaryTunnelUrl)
             if (validation.isValid) {
                 val base = validation.normalizedUrl
-                add(
-                    ProviderTarget.OpenAiCompatible(
-                        label = "Primary Tunnel",
-                        endpointUrl = toChatCompletionsUrl(base),
-                        apiKey = vault.primaryTunnelApiKey,
-                        model = vault.primaryModelName.ifBlank { "dolphin-mistral" }
-                    )
-                )
-            }
-        }
-        vault.compatibleAiProviders.filter { it.enabled }.forEach { provider ->
-            val validation = NetworkSecurityValidator.validateEndpointUrl(provider.baseUrl)
-            if (validation.isValid && provider.name.isNotBlank() && provider.model.isNotBlank()) {
-                add(
-                    ProviderTarget.OpenAiCompatible(
-                        label = provider.name.trim(),
-                        endpointUrl = toChatCompletionsUrl(validation.normalizedUrl),
-                        apiKey = provider.apiKey.trim(),
-                        model = provider.model.trim()
-                    )
-                )
-            }
-        }
-        if (vault.huggingFaceToken.isNotBlank()) {
-            add(
                 ProviderTarget.OpenAiCompatible(
-                    label = "Hugging Face",
-                    endpointUrl = "https://router.huggingface.co/v1/chat/completions",
-                    apiKey = vault.huggingFaceToken,
-                    model = vault.huggingFaceModel.ifBlank { "Qwen/Qwen2.5-72B-Instruct" }
+                    label = "Primary Tunnel",
+                    endpointUrl = toChatCompletionsUrl(base),
+                    apiKey = vault.primaryTunnelApiKey,
+                    model = normalizeGeminiModel(base, vault.primaryModelName.ifBlank { "dolphin-mistral" })
                 )
-            )
+            } else {
+                null
+            }
+        } else {
+            null
         }
-        if (vault.geminiApiKey.isNotBlank()) {
-            add(ProviderTarget.GeminiFlash(vault.geminiApiKey))
+        val gemini = configuredGeminiApiKey()
+            ?.let { ProviderTarget.GeminiFlash(it) }
+        val additionalProviders = buildList {
+            vault.compatibleAiProviders.filter { it.enabled }.forEach { provider ->
+                val validation = NetworkSecurityValidator.validateEndpointUrl(provider.baseUrl)
+                if (validation.isValid && provider.name.isNotBlank() && provider.model.isNotBlank()) {
+                    add(
+                        ProviderTarget.OpenAiCompatible(
+                            label = provider.name.trim(),
+                            endpointUrl = toChatCompletionsUrl(validation.normalizedUrl),
+                            apiKey = provider.apiKey.trim(),
+                            model = normalizeGeminiModel(validation.normalizedUrl, provider.model.trim())
+                        )
+                    )
+                }
+            }
+            if (vault.huggingFaceToken.isNotBlank()) {
+                add(
+                    ProviderTarget.OpenAiCompatible(
+                        label = "Hugging Face",
+                        endpointUrl = "https://router.huggingface.co/v1/chat/completions",
+                        apiKey = vault.huggingFaceToken,
+                        model = vault.huggingFaceModel.ifBlank { "Qwen/Qwen2.5-72B-Instruct" }
+                    )
+                )
+            }
+        }
+
+        return when (routingMode) {
+            AiRoutingMode.AUTO -> buildList {
+                primary?.let(::add)
+                gemini?.let(::add)
+                if (vault.autoFallbackEnabled) addAll(additionalProviders)
+            }
+            AiRoutingMode.GEMINI_DIRECT -> listOfNotNull(gemini)
+            AiRoutingMode.PRIMARY_TUNNEL -> listOfNotNull(primary)
         }
     }
 
@@ -678,6 +694,36 @@ class AiStreamingClient(
             else -> "$base/v1/chat/completions"
         }
     }
+
+    private fun normalizeGeminiModel(baseUrl: String, model: String): String =
+        if (
+            isGeminiApiEndpoint(baseUrl) &&
+            model.equals(RETIRED_GEMINI_MODEL_ID, ignoreCase = true)
+        ) {
+            GEMINI_DEFAULT_MODEL_ID
+        } else {
+            model
+        }
+
+    private fun configuredGeminiApiKey(): String? {
+        vault.geminiApiKey.trim().takeIf { it.isNotEmpty() }?.let { return it }
+
+        if (isGeminiApiEndpoint(vault.primaryTunnelUrl)) {
+            vault.primaryTunnelApiKey.trim().takeIf { it.isNotEmpty() }?.let { return it }
+        }
+
+        return vault.compatibleAiProviders.firstOrNull { provider ->
+            provider.enabled &&
+                isGeminiApiEndpoint(provider.baseUrl) &&
+                provider.apiKey.isNotBlank()
+        }?.apiKey?.trim()
+    }
+
+    private fun isGeminiApiEndpoint(baseUrl: String): Boolean =
+        baseUrl.trimEnd('/').startsWith(
+            "https://generativelanguage.googleapis.com/",
+            ignoreCase = true
+        )
 
     private fun streamOpenAiSseBlocking(
         target: ProviderTarget.OpenAiCompatible,
@@ -750,13 +796,13 @@ class AiStreamingClient(
         failure?.let { throw it }
     }
 
-    private fun streamGeminiSseBlocking(
+    private fun generateGeminiBlocking(
         apiKey: String,
         systemPrompt: String,
         history: List<OpenAiChatMessage>,
         onToken: (String) -> Unit
     ) {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=$apiKey"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_DEFAULT_MODEL_ID:generateContent?key=$apiKey"
         val contents = history.map { msg ->
             GeminiContent(
                 role = if (msg.role == "assistant") "model" else "user",
@@ -777,47 +823,21 @@ class AiStreamingClient(
 
         val request = Request.Builder()
             .url(url)
-            .header("Accept", "text/event-stream")
+            .header("Accept", "application/json")
             .post(json.encodeToString(requestObj).toRequestBody(jsonMediaType))
             .build()
 
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var failure: Throwable? = null
-        var receivedAny = false
-
-        val listener = object : EventSourceListener() {
-            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                try {
-                    val parsed = json.decodeFromString<GeminiGenerateResponse>(data)
-                    val text = parsed.candidates.firstOrNull()?.content?.parts?.joinToString("") { it.text }.orEmpty()
-                    if (text.isNotEmpty()) {
-                        receivedAny = true
-                        onToken(text)
-                    }
-                } catch (_: Exception) {
-                }
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException("Gemini REST API returned HTTP ${response.code}.")
             }
-
-            override fun onClosed(eventSource: EventSource) {
-                latch.countDown()
+            val parsed = json.decodeFromString<GeminiGenerateResponse>(body)
+            val text = parsed.candidates.firstOrNull()?.content?.parts?.joinToString("") { it.text }.orEmpty()
+            if (text.isBlank()) {
+                throw IOException("Gemini REST API returned no text candidate.")
             }
-
-            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                val code = response?.code
-                if (code != null && code >= 400) {
-                    failure = IOException("Gemini HTTP $code")
-                } else if (!receivedAny) {
-                    failure = t ?: IOException("Gemini SSE stream failure")
-                }
-                latch.countDown()
-            }
+            onToken(text)
         }
-
-        val es = EventSources.createFactory(client).newEventSource(request, listener)
-        if (!latch.await(95, TimeUnit.SECONDS)) {
-            es.cancel()
-            throw IOException("Gemini 2.5 Flash request timed out")
-        }
-        failure?.let { throw it }
     }
 }

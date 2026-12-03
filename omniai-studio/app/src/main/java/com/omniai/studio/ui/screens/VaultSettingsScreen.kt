@@ -71,11 +71,13 @@ import com.omniai.studio.BuildConfig
 import com.omniai.studio.security.BiometricAuthManager
 import com.omniai.studio.security.VaultManager
 import com.omniai.studio.data.remote.CompatibleAiProviderConfig
+import com.omniai.studio.data.remote.GEMINI_DEFAULT_MODEL_ID
 import com.omniai.studio.data.remote.PlatformApiCredential
 import com.omniai.studio.cloud.CloudUserRole
 import com.omniai.studio.ui.guides.PlatformGuideBottomSheet
 import com.omniai.studio.ui.guides.PlatformGuideId
 import com.omniai.studio.ui.guides.PlatformGuideTriggerButton
+import com.omniai.studio.ui.components.AiRoutingModeSelector
 import com.omniai.studio.ui.theme.OmniAlertKind
 import com.omniai.studio.ui.theme.omniAlertColor
 import com.omniai.studio.viewmodel.OmniAiViewModel
@@ -99,7 +101,7 @@ private val QUICK_PROVIDER_PRESETS = listOf(
     QuickProviderPreset("Together AI", "https://api.together.xyz/v1", "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo"),
     QuickProviderPreset("Fireworks AI", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p1-8b-instruct"),
     QuickProviderPreset("Cerebras", "https://api.cerebras.ai/v1", "llama3.1-8b"),
-    QuickProviderPreset("Gemini API", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash")
+    QuickProviderPreset("Gemini API", "https://generativelanguage.googleapis.com/v1beta/openai", GEMINI_DEFAULT_MODEL_ID)
 )
 
 private val API_PROVIDER_TABS = listOf("Primary AI", "Hugging Face", "Gemini", "Kaggle", "GitHub", "Other APIs")
@@ -114,6 +116,7 @@ fun VaultSettingsScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     val snapshot by viewModel.vaultSnapshot.collectAsState()
+    val appSettings by viewModel.appSettings.collectAsState()
     val cloudRole by viewModel.cloudRole.collectAsState()
     val cloudSession by viewModel.cloudSessionState.collectAsState()
     val roleCapabilities by viewModel.roleCapabilities.collectAsState()
@@ -391,6 +394,11 @@ fun VaultSettingsScreen(
                             }
                         }
 
+                        AiRoutingModeSelector(
+                            selectedMode = appSettings.aiRoutingMode,
+                            onModeSelected = viewModel::setAiRoutingMode
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -592,7 +600,7 @@ fun VaultSettingsScreen(
                         2 -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             ProviderSettingsHeader(
                                 title = "Google Gemini",
-                                description = "Use Gemini 2.5 Flash with optional key-pool rotation.",
+                                description = "Use Gemini 3.5 Flash-Lite with optional key-pool rotation.",
                                 guideId = PlatformGuideId.GEMINI,
                                 onOpenGuide = { activeGuideId = it }
                             )
@@ -616,9 +624,9 @@ fun VaultSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Automatic fallback", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Additional fallback providers", style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        "Retry the next provider after timeouts or server errors.",
+                                        "After Gemini, also try configured compatible or Hugging Face providers.",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
