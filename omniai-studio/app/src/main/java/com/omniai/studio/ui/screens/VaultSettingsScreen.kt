@@ -441,7 +441,7 @@ fun VaultSettingsScreen(
                                     ) {
                                         Icon(Icons.Filled.Radar, contentDescription = null)
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(if (isScanningLocalhost) "Scanning..." else "Find local AI")
+                                        Text(if (isScanningLocalhost) "Scanning..." else "Scan Localhost")
                                     }
                                 }
 
@@ -593,7 +593,7 @@ fun VaultSettingsScreen(
                             ) {
                                 Icon(Icons.Filled.Search, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Browse models")
+                                Text("Browse HF Models")
                             }
                         }
 

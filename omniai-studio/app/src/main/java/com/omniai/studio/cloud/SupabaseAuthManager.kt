@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import com.omniai.studio.security.CertificatePinning
 import com.omniai.studio.security.VaultManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,11 +82,12 @@ class SupabaseAuthManager(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = CertificatePinning.applyTo(
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+    ).build()
 
     private val _sessionState = MutableStateFlow(buildSessionFromVault())
     val sessionState: StateFlow<CloudSessionState> = _sessionState.asStateFlow()
@@ -268,7 +270,7 @@ class SupabaseAuthManager(
             val tokenObj = client.newCall(req).execute().use { resp ->
                 val rawBody = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Supabase PKCE token exchange failed (HTTP ${resp.code}): ${rawBody.take(220)}")
+                    throw IllegalStateException("Supabase PKCE token exchange failed (HTTP ${resp.code})")
                 }
                 json.parseToJsonElement(rawBody).jsonObject
             }
@@ -333,7 +335,7 @@ class SupabaseAuthManager(
             val tokenObj = client.newCall(req).execute().use { resp ->
                 val rawBody = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Session refresh failed (HTTP ${resp.code}): ${rawBody.take(180)}")
+                    throw IllegalStateException("Session refresh failed (HTTP ${resp.code})")
                 }
                 json.parseToJsonElement(rawBody).jsonObject
             }
@@ -398,7 +400,7 @@ class SupabaseAuthManager(
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Failed to fetch team profiles (HTTP ${resp.code}): ${body.take(180)}")
+                    throw IllegalStateException("Failed to fetch team profiles (HTTP ${resp.code})")
                 }
                 val list = json.decodeFromString<List<CloudUserProfile>>(body)
                 Result.success(list)
@@ -446,7 +448,7 @@ class SupabaseAuthManager(
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Role update rejected (HTTP ${resp.code}): ${body.take(180)}")
+                    throw IllegalStateException("Role update rejected (HTTP ${resp.code})")
                 }
                 val rows = json.decodeFromString<List<CloudUserProfile>>(body)
                 val updated = rows.firstOrNull()
@@ -490,7 +492,7 @@ class SupabaseAuthManager(
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    throw IllegalStateException("Profile sync rejected (HTTP ${response.code}): ${body.take(180)}")
+                    throw IllegalStateException("Profile sync rejected (HTTP ${response.code})")
                 }
                 val updated = json.decodeFromString<List<CloudUserProfile>>(body).firstOrNull()
                     ?: throw IllegalStateException("No user_profiles row updated (RLS denied or unknown user).")
@@ -580,7 +582,7 @@ class SupabaseAuthManager(
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Failed to fetch user_profiles (HTTP ${resp.code}): ${body.take(180)}")
+                throw IllegalStateException("Failed to fetch user_profiles (HTTP ${resp.code})")
             }
             val list = json.decodeFromString<List<CloudUserProfile>>(body)
             return list.firstOrNull()
@@ -602,7 +604,7 @@ class SupabaseAuthManager(
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("Could not verify or create user_profiles row (HTTP ${response.code}): ${body.take(180)}")
+                throw IllegalStateException("Could not verify or create user_profiles row (HTTP ${response.code})")
             }
         }
     }

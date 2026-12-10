@@ -19,6 +19,7 @@ import com.omniai.studio.data.remote.GitHubRefResponse
 import com.omniai.studio.data.remote.GitHubTreeResponse
 import com.omniai.studio.data.remote.GitHubWorkflowRunsResponse
 import com.omniai.studio.projects.AiMultiFileSplitter
+import com.omniai.studio.security.CertificatePinning
 import com.omniai.studio.security.VaultManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -68,11 +69,12 @@ class GitHubGitEngine(
     private val vault: VaultManager,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 ) {
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = CertificatePinning.applyTo(
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+    ).build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 

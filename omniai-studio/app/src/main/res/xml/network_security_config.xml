@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Blocks cleartext (plain HTTP) traffic for every remote domain while still
+  allowing HTTP to loopback hosts only. Loopback cleartext is required by the
+  on-device Termux / Ollama / local OpenAI-compatible servers (127.0.0.1:8080,
+  localhost) and by the 127.0.0.1 port scanner.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

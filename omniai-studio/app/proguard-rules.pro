@@ -7,9 +7,13 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.omniai.studio.data.remote.**$$serializer { *; }
--keepclassmembers class com.omniai.studio.data.remote.** {
+# Every @Serializable class in the app gets a generated $$serializer.
+-keep,includedescriptorclasses class com.omniai.studio.**$$serializer { *; }
+-keepclassmembers class com.omniai.studio.** {
     *** Companion;
+}
+-keepclasseswithmembers class com.omniai.studio.** {
+    kotlinx.serialization.KSerializer serializer(...);
 }
 
 # Room Entities & DAOs

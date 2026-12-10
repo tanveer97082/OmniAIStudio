@@ -134,7 +134,7 @@ class DuressPinManager(context: Context) {
 
         val nextFailures = getConsecutiveFailures() + 1
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val entry = "[$stamp] Failed PIN attempt #$nextFailures (length=${clean.length})"
+        val entry = "[$stamp] Failed PIN attempt #$nextFailures"
         val updatedLog = (listOf(entry) + getFailedPinAuditLog()).take(50).joinToString("\n")
         prefs.edit()
             .putInt(KEY_CONSECUTIVE_FAILS, nextFailures)

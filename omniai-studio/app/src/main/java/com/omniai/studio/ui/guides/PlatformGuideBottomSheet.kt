@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -102,7 +103,8 @@ fun PlatformGuideTriggerButton(
 fun PlatformGuideBottomSheet(
     guideId: PlatformGuideId,
     onDismiss: () -> Unit,
-    onToast: (String) -> Unit
+    onToast: (String) -> Unit,
+    onRunInTerminal: ((String) -> Unit)? = null
 ) {
     val spec = PlatformSetupGuides.get(guideId)
     val colorScheme = MaterialTheme.colorScheme
@@ -324,6 +326,27 @@ fun PlatformGuideBottomSheet(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Copy")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val callback = onRunInTerminal
+                                        if (callback != null) {
+                                            callback(block.command)
+                                        } else {
+                                            clipboard.setText(AnnotatedString(block.command))
+                                            onToast("Copied '${block.title}'. Paste it into the Terminal to run.")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Run in Terminal")
                                 }
                             }
                         }

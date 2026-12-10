@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +58,7 @@ import com.omniai.studio.service.QuickVoiceTileService
 import com.omniai.studio.settings.QuickFabAction
 import com.omniai.studio.settings.StudioTabId
 import com.omniai.studio.ui.components.AppNavigationShell
+import com.omniai.studio.ui.screens.AnalyticsScreen
 import com.omniai.studio.ui.screens.AppLockOverlay
 import com.omniai.studio.ui.screens.BackupSyncCenterScreen
 import com.omniai.studio.ui.screens.ChatStudioScreen
@@ -65,11 +67,14 @@ import com.omniai.studio.ui.screens.CloudAccountScreen
 import com.omniai.studio.ui.screens.CommandPaletteDialog
 import com.omniai.studio.ui.screens.DecoySandboxScreen
 import com.omniai.studio.ui.screens.DownloadsGalleryScreen
+import com.omniai.studio.ui.screens.HomeBentoScreen
 import com.omniai.studio.ui.screens.InAppUpdateDialog
 import com.omniai.studio.ui.screens.InitialSetupScreen
 import com.omniai.studio.ui.screens.PendingApprovalLockScreen
 import com.omniai.studio.ui.screens.ProfileManagementScreen
+import com.omniai.studio.ui.screens.ProjectDashboardScreen
 import com.omniai.studio.ui.screens.SettingsHubScreen
+import com.omniai.studio.ui.screens.TerminalScreen
 import com.omniai.studio.ui.screens.VaultSettingsScreen
 import com.omniai.studio.ui.screens.VideoDirectorScreen
 import com.omniai.studio.ui.theme.OmniAiAmoledTheme
@@ -287,6 +292,7 @@ class MainActivity : FragmentActivity() {
                                     QuickFabAction.OCR_SCAN -> Icons.Filled.DocumentScanner
                                     QuickFabAction.NEW_VIDEO -> Icons.Filled.MovieCreation
                                     QuickFabAction.GIT_AUTO_PUSH -> Icons.Filled.CloudUpload
+                                    QuickFabAction.QUICK_TERMINAL -> Icons.Filled.Terminal
                                     QuickFabAction.DISABLED -> Icons.Filled.Add
                                 }
                                 FloatingActionButton(
@@ -306,6 +312,9 @@ class MainActivity : FragmentActivity() {
                                             }
                                             QuickFabAction.GIT_AUTO_PUSH -> {
                                                 navigateToTab(StudioTabId.GALLERY)
+                                            }
+                                            QuickFabAction.QUICK_TERMINAL -> {
+                                                activeOverlay = "TERMINAL"
                                             }
                                             QuickFabAction.DISABLED -> Unit
                                         }
@@ -368,8 +377,36 @@ class MainActivity : FragmentActivity() {
                                         profileRelatedReturnOverlay = "NONE"
                                     }
                                 )
+                                "TERMINAL" -> TerminalScreen(
+                                    onDismiss = { activeOverlay = "NONE" }
+                                )
+                                "ANALYTICS" -> AnalyticsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { activeOverlay = "NONE" }
+                                )
+                                "NEW_WORKSPACE_PROFILE" -> {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text("New Workspace Profile")
+                                    }
+                                }
                                 else -> {
                                     when (selectedTab) {
+                                        StudioTabId.HOME -> HomeBentoScreen(
+                                            viewModel = viewModel,
+                                            onOpenChat = { navigateToTab(StudioTabId.CHAT) },
+                                            onOpenQuickVoice = {
+                                                navigateToTab(StudioTabId.CHAT)
+                                                viewModel.triggerVoiceAutoLaunch()
+                                            },
+                                            onOpenStudio = { navigateToTab(StudioTabId.DIRECTOR) },
+                                            onOpenProjects = { navigateToTab(StudioTabId.PROJECTS) },
+                                            onOpenAnalytics = { activeOverlay = "ANALYTICS" },
+                                            onOpenGallery = { navigateToTab(StudioTabId.GALLERY) }
+                                        )
                                         StudioTabId.CHAT -> ChatStudioScreen(
                                             viewModel = viewModel,
                                             isZenFocusMode = isZenFocusMode,
@@ -386,6 +423,12 @@ class MainActivity : FragmentActivity() {
                                             viewModel = viewModel,
                                             onOpenContentHub = { navigateToTab(StudioTabId.GALLERY) },
                                             onOpenStudio = { navigateToTab(StudioTabId.DIRECTOR) }
+                                        )
+                                        StudioTabId.PROJECTS -> ProjectDashboardScreen(
+                                            viewModel = viewModel,
+                                            onOpenChat = { navigateToTab(StudioTabId.CHAT) },
+                                            onOpenDirector = { navigateToTab(StudioTabId.DIRECTOR) },
+                                            onFullscreenEditorChanged = { isFullscreenCodeEditor = it }
                                         )
                                         StudioTabId.VAULT -> VaultSettingsScreen(
                                             activity = this@MainActivity,

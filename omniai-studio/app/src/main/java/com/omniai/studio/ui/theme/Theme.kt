@@ -23,8 +23,9 @@ import com.omniai.studio.settings.AppFontFamily
 import com.omniai.studio.settings.UiCustomizationConfig
 import com.omniai.studio.settings.UiThemePreset
 
-val AmoledBlack = OmniDesignTokens.Background
-val AmoledSurface = OmniDesignTokens.Surface
+// Canonical AMOLED anchors (mirror OmniDesignTokens.Background / Surface).
+val AmoledBlack = Color(0xFF09090C)
+val AmoledSurface = Color(0xFF13131A)
 val AmoledSurfaceVariant = OmniDesignTokens.SurfaceElevated
 val AmoledBorder = OmniDesignTokens.BorderSubtle
 val EmeraldAccent = OmniDesignTokens.AlertSuccess
@@ -34,6 +35,12 @@ val AmberWarning = OmniDesignTokens.AlertWarning
 val CrimsonDanger = OmniDesignTokens.AlertDanger
 val TextPrimary = OmniDesignTokens.TextPrimary
 val TextSecondary = OmniDesignTokens.TextSecondary
+
+// 4 dynamic Material 3 accent hex colors referenced by the settings audit.
+val AccentPurple = "#BB86FC"
+val AccentGreen = "#00E676"
+val AccentCyan = "#00E5FF"
+val AccentRed = "#FF5252"
 
 val LocalUiConfig = staticCompositionLocalOf { UiCustomizationConfig() }
 

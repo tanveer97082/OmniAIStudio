@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Monochrome surfaces and semantic alert tokens for OmniAI-Studio.
  *
- * Dark surface hierarchy: #000000, #0E0E11, #17171C, #24242A.
+ * Dark surface hierarchy: #09090C, #13131A, #1B1B25, #232330.
  * Light surface hierarchy: #FFFFFF, #F5F5F7, #EAEAEF, #E2E2E8.
  * Semantic alert colors are reserved for statuses, warnings, and destructive actions.
  *
@@ -66,10 +66,10 @@ import androidx.compose.ui.unit.dp
  * - Max 2 primary actions visible per card (secondary actions in overflow DropdownMenu)
  */
 object OmniDesignTokens {
-    val Background = Color(0xFF000000)
-    val Surface = Color(0xFF0E0E11)
-    val SurfaceElevated = Color(0xFF17171C)
-    val BorderSubtle = Color(0xFF24242A)
+    val Background = Color(0xFF09090C)
+    val Surface = Color(0xFF13131A)
+    val SurfaceElevated = Color(0xFF1B1B25)
+    val BorderSubtle = Color(0xFF232330)
     val Primary = Color(0xFFFFFFFF)
     val OnPrimary = Color(0xFF000000)
     val TextPrimary = Color(0xFFFFFFFF)

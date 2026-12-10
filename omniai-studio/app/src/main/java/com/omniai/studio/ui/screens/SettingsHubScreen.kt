@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,6 +124,7 @@ fun SettingsHubScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     val settings by viewModel.appSettings.collectAsState()
+    val uiConfig by viewModel.uiConfig.collectAsState()
     val vaultSnapshot by viewModel.vaultSnapshot.collectAsState()
     val cloudRole by viewModel.cloudRole.collectAsState()
     val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsState()
@@ -242,6 +244,55 @@ fun SettingsHubScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        // v3.0 Pinned Controls strip (tap a chip to pin or unpin)
+        item {
+            val pinned = uiConfig.pinnedSettingIds
+            val pinCandidates = listOf(
+                "theme_studio" to "Theme Studio",
+                "backup_center" to "Backup Center",
+                "network_inspector" to "Network Inspector",
+                "haptics_toggle" to "Haptics",
+                "security_pins" to "Security PINs",
+                "rss_agent" to "RSS Agent"
+            )
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Pinned Controls", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${pinned.size} pinned",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        pinCandidates.forEach { (id, label) ->
+                            FilterChip(
+                                selected = id in pinned,
+                                onClick = { viewModel.togglePinnedSetting(id) },
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         item {

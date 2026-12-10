@@ -4,6 +4,7 @@ import com.omniai.studio.data.local.AppSettingsRepository
 import com.omniai.studio.data.local.AiRoutingMode
 import com.omniai.studio.data.local.CharacterProfileEntity
 import com.omniai.studio.profile.UserProfileRepository
+import com.omniai.studio.security.CertificatePinning
 import com.omniai.studio.security.NetworkSecurityValidator
 import com.omniai.studio.security.VaultManager
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import com.omniai.studio.terminal.NetworkLogInterceptor
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -38,11 +40,13 @@ class AiStreamingClient(
     private val onMetricRecorded: ((providerName: String, estimatedTokens: Int, latencyMs: Long, success: Boolean) -> Unit)? = null,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 ) {
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = CertificatePinning.applyTo(
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(NetworkLogInterceptor)
+    ).build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 

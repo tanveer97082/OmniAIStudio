@@ -197,7 +197,8 @@ curl -sS "https://<project-ref>.supabase.co/rest/v1/user_profiles?select=count" 
                 "Open Google Colab, create a new notebook, and switch Runtime -> Change runtime type -> T4 GPU.",
                 "Paste Command 1 below into a single code cell and press Run. Wait ~45 seconds for the model weights and Cloudflare Tunnel to start.",
                 "Copy the printed https://xxxx.trycloudflare.com/v1 URL and paste it into Primary Uncensored Tunnel URL in OmniAI Vault.",
-                "For offline on-device inference, run Command 2 in Termux manually, then tap 'Scan Localhost' in Vault to auto-bind http://127.0.0.1:8080/v1."
+                "For offline on-device inference, run Command 2 in Termux manually, then tap 'Scan Localhost' in Vault to auto-bind http://127.0.0.1:8080/v1.",
+                "Optional: enable allow-external-apps=true in Termux Settings so OmniAI Studio can hand commands to your Termux session."
             ),
             commands = listOf(
                 GuideCommandBlock(

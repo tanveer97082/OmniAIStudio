@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.BottomSheetDefaults
@@ -126,9 +127,11 @@ import kotlinx.coroutines.launch
  * Icon mapping for all StudioTabId destinations.
  */
 fun iconForStudioTab(tab: StudioTabId): ImageVector = when (tab) {
+    StudioTabId.HOME -> Icons.Filled.Home
     StudioTabId.CHAT -> Icons.Filled.ChatBubble
     StudioTabId.DIRECTOR -> Icons.Filled.MovieCreation
     StudioTabId.GALLERY -> Icons.Filled.Download
+    StudioTabId.PROJECTS -> Icons.Filled.FolderSpecial
     StudioTabId.VAULT -> Icons.Filled.Security
 }
 
@@ -311,6 +314,25 @@ fun AppNavigationShell(
                         badgeText = downloads.size.takeIf { it > 0 }?.toString(),
                         selected = activeOverlay == "NONE" && selectedTab == StudioTabId.GALLERY,
                         onClick = { closeDrawerAnd { onOpenOverlay("NONE"); onSelectTab(StudioTabId.GALLERY) } }
+                    )
+
+                    HorizontalDivider(
+                        color = colorScheme.outline,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+
+                    DrawerGroupHeader("Developer & Agents")
+                    DrawerToolItem(
+                        label = "Terminal & OmniCLI",
+                        icon = Icons.Filled.Terminal,
+                        selected = activeOverlay == "TERMINAL",
+                        onClick = { closeDrawerAnd { onOpenOverlay("TERMINAL") } }
+                    )
+                    DrawerToolItem(
+                        label = "Cloud DB & Roles",
+                        icon = Icons.Filled.AdminPanelSettings,
+                        selected = activeOverlay == "CLOUD_ACCOUNT",
+                        onClick = { closeDrawerAnd { onOpenOverlay("CLOUD_ACCOUNT") } }
                     )
 
                     HorizontalDivider(

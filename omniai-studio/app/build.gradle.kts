@@ -26,6 +26,13 @@ val supabaseAnonKey = localProperties.getProperty("SUPABASE_ANON_KEY")?.takeIf {
 val buildVersionCode: Int = (project.findProperty("VERSION_CODE") as? String)?.toIntOrNull() ?: 1
 val buildVersionName: String = (project.findProperty("VERSION_NAME") as? String) ?: "5.5.1"
 
+// Release signing is supplied exclusively through environment variables (CI secrets).
+val releaseKeystorePath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val releaseSigningComplete: Boolean = releaseKeystorePath != null &&
+    !System.getenv("KEYSTORE_PASS").isNullOrBlank() &&
+    !System.getenv("KEY_ALIAS").isNullOrBlank() &&
+    !System.getenv("KEY_PASS").isNullOrBlank()
+
 android {
     namespace = "com.omniai.studio"
     compileSdk = 34
@@ -51,9 +58,8 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
+            if (releaseSigningComplete) {
+                storeFile = file(releaseKeystorePath!!)
                 storePassword = System.getenv("KEYSTORE_PASS")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASS")
@@ -63,10 +69,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
-            val keystorePath = System.getenv("KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (releaseSigningComplete) {
                 signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
@@ -157,4 +162,23 @@ dependencies {
     // Autonomous RSS Scheduling & Web Article Parsing
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("org.jsoup:jsoup:1.17.2")
+
+    // Local JVM unit tests (not packaged into the APK)
+    testImplementation("junit:junit:4.13.2")
+}
+
+// Fail loudly instead of silently producing an unsigned release APK.
+// Set KEYSTORE_PATH, KEYSTORE_PASS, KEY_ALIAS and KEY_PASS to build a release.
+gradle.taskGraph.whenReady {
+    val isReleasePackaging = allTasks.any { task ->
+        task.name.startsWith("assembleRelease") ||
+            task.name.startsWith("bundleRelease") ||
+            task.name.startsWith("packageRelease")
+    }
+    if (isReleasePackaging && !releaseSigningComplete) {
+        throw GradleException(
+            "Release build requires signing credentials: set KEYSTORE_PATH, KEYSTORE_PASS, KEY_ALIAS and KEY_PASS " +
+                "environment variables (on CI, configure them as repository secrets)."
+        )
+    }
 }

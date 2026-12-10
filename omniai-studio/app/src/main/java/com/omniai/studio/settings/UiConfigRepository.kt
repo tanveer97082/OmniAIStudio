@@ -51,14 +51,17 @@ enum class QuickFabAction(val label: String) {
     OCR_SCAN("OCR Lens Scan"),
     NEW_VIDEO("New Video"),
     GIT_AUTO_PUSH("Git Auto-Push"),
+    QUICK_TERMINAL("Quick Terminal"),
     DISABLED("Hidden")
 }
 
 @Serializable
 enum class StudioTabId(val label: String) {
+    HOME("Home"),
     CHAT("Chat"),
-    DIRECTOR("Director"),
+    DIRECTOR("Studio"),
     GALLERY("Publish & Gallery"),
+    PROJECTS("Projects"),
     VAULT("Settings & Vault")
 }
 
@@ -116,8 +119,7 @@ class UiConfigRepository(private val context: Context) {
     private fun decodeStoredConfig(raw: String): UiCustomizationConfig {
         val stored = json.parseToJsonElement(raw).jsonObject.toMutableMap()
         val removedTabs = setOf(
-            "TERMINAL", "RESEARCH", "HOME", "PROJECTS", "MERGER",
-            "CONTENT_HUB"
+            "TERMINAL", "RESEARCH", "MERGER", "CONTENT_HUB"
         )
         val storedTabs = stored["bottomNavTabs"]?.jsonArray.orEmpty()
         stored["bottomNavTabs"] = JsonArray(
@@ -125,9 +127,6 @@ class UiConfigRepository(private val context: Context) {
         )
         if (stored["defaultStartupTab"]?.jsonPrimitive?.content?.let(removedTabs::contains) == true) {
             stored["defaultStartupTab"] = JsonPrimitive(StudioTabId.CHAT.name)
-        }
-        if (stored["quickFabAction"]?.jsonPrimitive?.content == "QUICK_TERMINAL") {
-            stored["quickFabAction"] = JsonPrimitive(QuickFabAction.DISABLED.name)
         }
         val removedThemePresets = setOf("CYBERPUNK_NEON", "MATRIX_TERMINAL", "NORD_SLATE")
         if (stored["themePreset"]?.jsonPrimitive?.content?.let(removedThemePresets::contains) == true) {

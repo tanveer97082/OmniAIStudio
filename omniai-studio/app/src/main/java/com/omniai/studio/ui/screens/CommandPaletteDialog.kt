@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,14 +40,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.omniai.studio.settings.StudioTabId
+import com.omniai.studio.terminal.LocalShellExecutor
 import com.omniai.studio.viewmodel.OmniAiViewModel
+import kotlinx.coroutines.launch
 
 private data class PaletteActionItem(
     val id: String,
@@ -71,8 +76,47 @@ fun CommandPaletteDialog(
     val colorScheme = MaterialTheme.colorScheme
     val threads by viewModel.chatThreads.collectAsState()
     var query by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var terminalOutput by remember { mutableStateOf("") }
 
     val trimmed = query.trim()
+    val isDirectTerminalExec = trimmed.startsWith(">")
+    val directCommand = if (isDirectTerminalExec) trimmed.removePrefix(">").trim() else ""
+
+    fun executeTerminalCommand(directCommand: String) {
+        if (directCommand.isBlank()) return
+        scope.launch {
+            val result = LocalShellExecutor().execute(directCommand)
+            terminalOutput = buildString {
+                appendLine("$ $directCommand")
+                if (result.timedOut) appendLine("Timed out in the local sandbox.")
+                if (result.stdout.isNotBlank()) append(result.stdout.trimEnd())
+                if (result.stderr.isNotBlank()) {
+                    if (isNotEmpty()) appendLine()
+                    append(result.stderr.trimEnd())
+                }
+                if (result.stdout.isBlank() && result.stderr.isBlank() && !result.timedOut) {
+                    append("(exit ${result.exitCode}, no output)")
+                }
+            }
+        }
+    }
+
+    val directExecItems = if (isDirectTerminalExec && directCommand.isNotBlank()) {
+        listOf(
+            PaletteActionItem(
+                id = "act_direct_exec",
+                category = "Terminal",
+                title = "Execute: $directCommand",
+                subtitle = "Run directly in the local sandbox shell",
+                icon = Icons.Filled.Terminal,
+                onExecute = { executeTerminalCommand(directCommand) }
+            )
+        )
+    } else {
+        emptyList()
+    }
+
     val quickActions = remember(onNavigateTab, onOpenOverlay, onDismiss) {
         listOf(
             PaletteActionItem(
@@ -122,11 +166,20 @@ fun CommandPaletteDialog(
                 subtitle = "Generate Wan 2.1 scenes and launch Dual-GPU Kaggle renders",
                 icon = Icons.Filled.Settings,
                 onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.DIRECTOR); onDismiss() }
+            ),
+            PaletteActionItem(
+                id = "act_projects",
+                category = "Quick Action",
+                title = "Open Projects & Git Auto-Push Hub",
+                subtitle = "Kanban tasks, code editor, atomic GitHub push and Actions monitor",
+                icon = Icons.Filled.FolderSpecial,
+                onExecute = { onOpenOverlay("NONE"); onNavigateTab(StudioTabId.PROJECTS); onDismiss() }
             )
         )
     }
 
     val allItems = buildList {
+        addAll(directExecItems)
         addAll(quickActions)
 
         threads.take(12).forEach { thread ->
@@ -148,10 +201,10 @@ fun CommandPaletteDialog(
         }
     }
 
-    val filtered = if (trimmed.isBlank()) {
-        allItems.take(14)
-    } else {
-        allItems.filter {
+    val filtered = when {
+        isDirectTerminalExec -> directExecItems
+        trimmed.isBlank() -> allItems.take(14)
+        else -> allItems.filter {
             it.title.contains(trimmed, ignoreCase = true) ||
                 it.subtitle.contains(trimmed, ignoreCase = true) ||
                 it.category.contains(trimmed, ignoreCase = true)
@@ -228,6 +281,24 @@ fun CommandPaletteDialog(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (terminalOutput.isNotBlank()) {
+                    Surface(
+                        color = colorScheme.background,
+                        border = BorderStroke(1.dp, colorScheme.outline),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = terminalOutput.take(800),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            color = colorScheme.onSurface,
+                            modifier = Modifier.padding(8.dp)
+                        )
                     }
                 }
             }
