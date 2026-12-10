@@ -25,7 +25,7 @@ class OmniCliInterpreter(
         if (trimmed.isBlank()) return ""
         val parts = trimmed.split(Regex("\\s+"), limit = 2)
         val cmd = parts.first().lowercase()
-        val args = parts.getOrDefault(1).orEmpty()
+        val args = parts.getOrNull(1).orEmpty()
 
         return withContext(Dispatchers.IO) {
             when (cmd) {
@@ -152,7 +152,7 @@ class OmniCliInterpreter(
 
     // ── Database ────────────────────────────────────────────────────────────
 
-    private fun handleDb(args: String): String {
+    private suspend fun handleDb(args: String): String {
         return when {
             args.startsWith("stats") ->
                 "DB stats: chats=${db?.chatDao()?.countThreads() ?: 0}, scripts=${db?.videoScriptDao()?.countScripts() ?: 0}"
