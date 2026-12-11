@@ -50,8 +50,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.omniai.studio.ui.theme.AmberWarning
-import com.omniai.studio.ui.theme.BrandEnd
-import com.omniai.studio.ui.theme.BrandStart
 import com.omniai.studio.ui.theme.CrimsonDanger
 import com.omniai.studio.ui.theme.EmeraldAccent
 import com.omniai.studio.ui.theme.OmniAccentBadge
