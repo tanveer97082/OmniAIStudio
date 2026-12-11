@@ -199,15 +199,14 @@ fun OmniGlassCard(
 }
 
 /**
- * Entrance fade + slight slide-up animation for list items and cards.
+ * Entrance fade animation for list items and cards.
  */
 @Composable
 fun OmniEntrance(
-    delayMillis: Long = 0,
+    delayMillis: Int = 0,
     content: @Composable () -> Unit
 ) {
     val alpha by animateFloatAsState(
-        initialValue = 0f,
         targetValue = 1f,
         animationSpec = tween(
             durationMillis = 500,
@@ -215,20 +214,7 @@ fun OmniEntrance(
             easing = FastOutSlowInEasing
         )
     )
-    val offsetY by animateFloatAsState(
-        initialValue = 12f,
-        targetValue = 0f,
-        animationSpec = tween(
-            durationMillis = 500,
-            delayMillis = delayMillis,
-            easing = FastOutSlowInEasing
-        )
-    )
-    Box(
-        modifier = Modifier
-            .alpha(alpha)
-            .offset(y = offsetY.dp)
-    ) {
+    Box(modifier = Modifier.alpha(alpha)) {
         content()
     }
 }
