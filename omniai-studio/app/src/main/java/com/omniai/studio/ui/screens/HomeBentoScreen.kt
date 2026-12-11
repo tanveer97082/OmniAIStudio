@@ -61,6 +61,7 @@ import com.omniai.studio.ui.theme.OmniEntrance
 import com.omniai.studio.ui.theme.OmniGlassCard
 import com.omniai.studio.ui.theme.OmniSectionHeader
 import com.omniai.studio.ui.theme.OmniSurfaceCard
+import com.omniai.studio.ui.theme.brandGradientBrush
 import com.omniai.studio.ui.theme.omniAccentBorder
 import com.omniai.studio.ui.theme.omniAccentContainer
 import com.omniai.studio.viewmodel.OmniAiViewModel
@@ -153,32 +154,12 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                             .fillMaxWidth()
                             .height(4.dp),
                         onDraw = {
-                            val w = size.width
-                            drawBrush(
-                                brush = brandGradientBrush(w, 4.dp),
-                                topLeft = Offset(0f, 0f)
-                            )
+                            drawBrush(brush = brandGradientBrush())
                         }
                     )
                 }
                 OmniGlassCard(
-                    borderColor = primaryColor.omniAccentBorder(),
-                    onClick = {
-                        when {
-                            nextSuggestedCommand != null -> {
-                                viewModel.routeNextCommandToVideoDirector(nextSuggestedCommand)
-                                onOpenStudio()
-                            }
-                            nextPlannedEpisode != null -> {
-                                viewModel.loadSeriesEpisodeIntoDirector(nextPlannedEpisode)
-                                onOpenStudio()
-                            }
-                            else -> {
-                                viewModel.regenerateNextCommandsForActiveNiche(isChatContext = false)
-                                onOpenStudio()
-                            }
-                        }
-                    }
+                    borderColor = primaryColor.omniAccentBorder()
                 ) {
                     if (appSettings.profileDisplayName.isNotBlank()) {
                         Text(
@@ -225,6 +206,22 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Button(
+                        onClick = {
+                            when {
+                                nextSuggestedCommand != null -> {
+                                    viewModel.routeNextCommandToVideoDirector(nextSuggestedCommand)
+                                    onOpenStudio()
+                                }
+                                nextPlannedEpisode != null -> {
+                                    viewModel.loadSeriesEpisodeIntoDirector(nextPlannedEpisode)
+                                    onOpenStudio()
+                                }
+                                else -> {
+                                    viewModel.regenerateNextCommandsForActiveNiche(isChatContext = false)
+                                    onOpenStudio()
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = OmniDesignTokens.MinTouchTarget),

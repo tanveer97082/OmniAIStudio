@@ -1,6 +1,7 @@
 package com.omniai.studio.ui.theme
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -143,11 +144,10 @@ object OmniDesignTokens {
 
 /**
  * Horizontal brand gradient brush (emerald → cyan) for hero cards and CTA accents.
+ * Draws left-to-right across whatever surface it is applied to.
  */
-fun brandGradientBrush(width: Dp, height: Dp): Brush = Brush.horizontalGradient(
-    colors = listOf(OmniDesignTokens.BrandStart, OmniDesignTokens.BrandEnd),
-    start = Offset(0f, 0f),
-    end = Offset(width.toPx(), height.toPx())
+fun brandGradientBrush(): Brush = Brush.horizontalGradient(
+    colors = listOf(OmniDesignTokens.BrandStart, OmniDesignTokens.BrandEnd)
 )
 
 /**
@@ -170,11 +170,11 @@ fun OmniGlassCard(
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = OmniDesignTokens.MinTouchTarget)
-                .clickable(onClick = onClick),
+                .clickable(onClick = onClick)
+                .alpha(0.96f),
             shape = shape,
             color = containerColor,
-            border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor),
-            alpha = 0.96f
+            border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)
         ) {
             Column(
                 modifier = Modifier.padding(contentPadding),
@@ -184,7 +184,7 @@ fun OmniGlassCard(
         }
     } else {
         Surface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().alpha(0.96f),
             shape = shape,
             color = containerColor,
             border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)
@@ -206,28 +206,24 @@ fun OmniEntrance(
     delayMillis: Long = 0,
     content: @Composable () -> Unit
 ) {
-    val alpha by remember {
-        animateFloatAsState(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = 500,
-                delayMillis = delayMillis,
-                easing = FastOutSlowInEasing
-            )
+    val alpha by animateFloatAsState(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = tween(
+            durationMillis = 500,
+            delayMillis = delayMillis,
+            easing = FastOutSlowInEasing
         )
-    }
-    val offsetY by remember {
-        animateFloatAsState(
-            initialValue = 12f,
-            targetValue = 0f,
-            animationSpec = tween(
-                durationMillis = 500,
-                delayMillis = delayMillis,
-                easing = FastOutSlowInEasing
-            )
+    )
+    val offsetY by animateFloatAsState(
+        initialValue = 12f,
+        targetValue = 0f,
+        animationSpec = tween(
+            durationMillis = 500,
+            delayMillis = delayMillis,
+            easing = FastOutSlowInEasing
         )
-    }
+    )
     Box(
         modifier = Modifier
             .alpha(alpha)
@@ -302,7 +298,7 @@ fun OmniSurfaceCard(
         }
     } else {
         Surface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().alpha(0.96f),
             shape = shape,
             color = containerColor,
             border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)
