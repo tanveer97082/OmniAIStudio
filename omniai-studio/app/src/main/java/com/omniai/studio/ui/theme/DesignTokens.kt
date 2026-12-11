@@ -1,7 +1,9 @@
 package com.omniai.studio.ui.theme
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -123,6 +126,115 @@ object OmniDesignTokens {
     // Dynamic Accent Alpha
     const val AccentContainerAlpha: Float = 0.12f
     const val AccentBorderAlpha: Float = 0.12f
+
+    // Glass surface (for overlays / bottom sheets / hero cards)
+    val GlassSurface = Color(0xFF13131A)
+    val GlassBorder = Color(0x33FFFFFF)
+
+    // Elevation shadow opacity layers (applied via Modifier.background + alpha border)
+    val ShadowLow = Color(0x1A000000)
+    val ShadowMid = Color(0x26000000)
+    val ShadowHigh = Color(0x33000000)
+
+    // Brand gradient: emerald → cyan for hero / CTA accents
+    val BrandStart = Color(0xFF22C55E) // emerald
+    val BrandEnd = Color(0xFF00E5FF)   // cyan
+}
+
+/**
+ * Horizontal brand gradient brush (emerald → cyan) for hero cards and CTA accents.
+ */
+fun brandGradientBrush(width: Dp, height: Dp): Brush = Brush.horizontalGradient(
+    colors = listOf(OmniDesignTokens.BrandStart, OmniDesignTokens.BrandEnd),
+    start = Offset(0f, 0f),
+    end = Offset(width.toPx(), height.toPx())
+)
+
+/**
+ * Glass-surface card: subtle translucent surface with a thin highlight border,
+ * ideal for hero cards and floating panels.
+ */
+@Composable
+fun OmniGlassCard(
+    modifier: Modifier = Modifier,
+    borderColor: Color = OmniDesignTokens.GlassBorder,
+    containerColor: Color = OmniDesignTokens.GlassSurface,
+    cornerRadius: Dp = OmniDesignTokens.CardRadius,
+    contentPadding: Dp = OmniDesignTokens.CardInnerPadding,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    if (onClick != null) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = OmniDesignTokens.MinTouchTarget)
+                .clickable(onClick = onClick),
+            shape = shape,
+            color = containerColor,
+            border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor),
+            alpha = 0.96f
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(OmniDesignTokens.CompactGap),
+                content = content
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(OmniDesignTokens.CompactGap),
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Entrance fade + slight slide-up animation for list items and cards.
+ */
+@Composable
+fun OmniEntrance(
+    delayMillis: Long = 0,
+    content: @Composable () -> Unit
+) {
+    val alpha by remember {
+        animateFloatAsState(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 500,
+                delayMillis = delayMillis,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+    val offsetY by remember {
+        animateFloatAsState(
+            initialValue = 12f,
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = 500,
+                delayMillis = delayMillis,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+    Box(
+        modifier = Modifier
+            .alpha(alpha)
+            .offset(y = offsetY.dp)
+    ) {
+        content()
+    }
 }
 
 enum class OmniAlertKind {

@@ -50,11 +50,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.omniai.studio.ui.theme.AmberWarning
+import com.omniai.studio.ui.theme.BrandEnd
+import com.omniai.studio.ui.theme.BrandStart
 import com.omniai.studio.ui.theme.CrimsonDanger
 import com.omniai.studio.ui.theme.EmeraldAccent
 import com.omniai.studio.ui.theme.OmniAccentBadge
 import com.omniai.studio.ui.theme.OmniDesignTokens
 import com.omniai.studio.ui.theme.OmniEmptyState
+import com.omniai.studio.ui.theme.OmniEntrance
+import com.omniai.studio.ui.theme.OmniGlassCard
 import com.omniai.studio.ui.theme.OmniSectionHeader
 import com.omniai.studio.ui.theme.OmniSurfaceCard
 import com.omniai.studio.ui.theme.omniAccentBorder
@@ -142,55 +146,23 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
     ) {
         // HERO CARD: Active Niche + Next Suggested Video Episode
         item {
-            OmniSurfaceCard(
-                borderColor = primaryColor.omniAccentBorder(),
-                contentPadding = OmniDesignTokens.CardInnerPadding
-            ) {
-                if (appSettings.profileDisplayName.isNotBlank()) {
-                    Text(
-                        text = "Welcome back, ${appSettings.profileDisplayName}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.primary
+            OmniEntrance(delayMillis = 80) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp),
+                        onDraw = {
+                            val w = size.width
+                            drawBrush(
+                                brush = brandGradientBrush(w, 4.dp),
+                                topLeft = Offset(0f, 0f)
+                            )
+                        }
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OmniAccentBadge(
-                        text = "${activeNiche?.emoji ?: "🎬"} ${activeNiche?.name ?: "Active Niche"}",
-                        accent = primaryColor
-                    )
-                    Text(
-                        text = "Ep ${(activeNiche?.episodeCount ?: 0) + 1} Next",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = heroTitle,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = heroSubtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
+                OmniGlassCard(
+                    borderColor = primaryColor.omniAccentBorder(),
                     onClick = {
                         when {
                             nextSuggestedCommand != null -> {
@@ -206,25 +178,73 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                                 onOpenStudio()
                             }
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = OmniDesignTokens.MinTouchTarget),
-                    shape = RoundedCornerShape(OmniDesignTokens.ChipRadius)
+                    }
                 ) {
-                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Auto-Type & Create")
+                    if (appSettings.profileDisplayName.isNotBlank()) {
+                        Text(
+                            text = "Welcome back, ${appSettings.profileDisplayName}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.primary
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OmniAccentBadge(
+                            text = "${activeNiche?.emoji ?: "🎬"} ${activeNiche?.name ?: "Active Niche"}",
+                            accent = primaryColor
+                        )
+                        Text(
+                            text = "Ep ${(activeNiche?.episodeCount ?: 0) + 1} Next",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Text(
+                        text = heroTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = heroSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Button(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = OmniDesignTokens.MinTouchTarget),
+                        shape = RoundedCornerShape(OmniDesignTokens.ChipRadius)
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Auto-Type & Create")
+                    }
                 }
             }
         }
 
         // 2-COLUMN BENTO ROW 1: Kaggle GPU Quota Ring + Active Project Push
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(OmniDesignTokens.ItemGap)
-            ) {
+            OmniEntrance(delayMillis = 180) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(OmniDesignTokens.ItemGap)
+                ) {
                 // Card A: Kaggle GPU Quota (Circular Progress Ring X/30h)
                 val gpuFraction = (weeklyUsedGpuHours / 30.0).toFloat().coerceIn(0f, 1f)
                 val remainingHours = (30.0 - weeklyUsedGpuHours).coerceAtLeast(0.0)
@@ -376,13 +396,16 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                     }
                 }
             }
+
+            }
         }
 
         // QUICK AI VOICE
         item {
-            OmniSurfaceCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onOpenQuickVoice
+            OmniEntrance(delayMillis = 260) {
+                OmniSurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenQuickVoice
             ) {
                 Box(
                     modifier = Modifier
@@ -411,6 +434,7 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                     maxLines = 1
                 )
             }
+            }
         }
 
         // BENTO ROW 3 (v5.3): YouTube Channel Performance & Daily API Quota Card
@@ -421,7 +445,8 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                 ytDailyQuota >= 6000 -> AmberWarning
                 else -> EmeraldAccent
             }
-            OmniSurfaceCard(onClick = onOpenAnalytics) {
+            OmniEntrance(delayMillis = 340) {
+                OmniSurfaceCard(onClick = onOpenAnalytics) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -506,6 +531,7 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                     color = quotaColor
                 )
             }
+            }
         }
 
         // RECENT ACTIVITY STRIP (Last 2 chats or rendered videos)
@@ -526,7 +552,8 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
         }
 
         item {
-            if (recentChats.isEmpty() && recentVideos.isEmpty()) {
+            OmniEntrance(delayMillis = 420) {
+                if (recentChats.isEmpty() && recentVideos.isEmpty()) {
                 OmniEmptyState(
                     icon = Icons.Filled.ChatBubble,
                     title = "No recent activity yet",
@@ -624,6 +651,7 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                         }
                     }
                 }
+            }
             }
         }
     }
