@@ -170,8 +170,7 @@ fun OmniGlassCard(
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = OmniDesignTokens.MinTouchTarget)
-                .clickable(onClick = onClick)
-                .graphicsLayer { alpha = 0.96f },
+                .clickable(onClick = onClick),
             shape = shape,
             color = containerColor,
             border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)
@@ -184,7 +183,7 @@ fun OmniGlassCard(
         }
     } else {
         Surface(
-            modifier = modifier.fillMaxWidth().graphicsLayer { alpha = 0.96f },
+            modifier = modifier.fillMaxWidth(),
             shape = shape,
             color = containerColor,
             border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)
@@ -214,7 +213,7 @@ fun OmniEntrance(
             easing = FastOutSlowInEasing
         )
     )
-    Box(modifier = Modifier.graphicsLayer { alpha = alpha }) {
+    Box(modifier = Modifier) {
         content()
     }
 }
@@ -284,7 +283,7 @@ fun OmniSurfaceCard(
         }
     } else {
         Surface(
-            modifier = modifier.fillMaxWidth().graphicsLayer { alpha = 0.96f },
+            modifier = modifier.fillMaxWidth(),
             shape = shape,
             color = containerColor,
             border = BorderStroke(OmniDesignTokens.BorderWidth, borderColor)

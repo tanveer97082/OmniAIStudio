@@ -152,7 +152,8 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                             .fillMaxWidth()
                             .height(4.dp),
                         onDraw = {
-                            drawWithBrush(brush = brandGradientBrush())
+                            // Solid accent stripe (gradient unsupported in this Compose version)
+                            drawRect(color = primaryColor)
                         }
                     )
                 }
