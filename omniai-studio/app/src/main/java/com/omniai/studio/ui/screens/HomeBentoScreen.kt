@@ -152,7 +152,7 @@ nextPlannedEpisode != null -> nextPlannedEpisode.hookIdea.ifBlank { "Episode #${
                             .fillMaxWidth()
                             .height(4.dp),
                         onDraw = {
-                            drawBrush(brush = brandGradientBrush())
+                            drawWithBrush(brush = brandGradientBrush())
                         }
                     )
                 }
